@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Gestión de Taller</title>
 <meta name="app-id" content="gestion-taller">
-<meta name="app-version" content="1.3.0">
+<meta name="app-version" content="1.4.0">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
 <style>
@@ -170,11 +170,11 @@ table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-bl
 /* ============ DATOS ============ */
 const KEY='gestion_taller_v1';
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
-const defCfg=()=>({nombre:'Mi Taller',nif:'',direccion:'',cp:'',poblacion:'',provincia:'',telefono:'',email:'',iban:'',ivaDefecto:21,precioHora:45,serieFactura:'F',serieRect:'R',urlActualizacion:'https://raw.githubusercontent.com/sfllizard-pixel/taller-jd/main/Gestion_Taller.html',
+const defCfg=()=>({nombre:'Mi Taller',nif:'',direccion:'',cp:'',poblacion:'',provincia:'',telefono:'',email:'',iban:'',ivaDefecto:21,precioHora:45,serieFactura:'F',serieRect:'R',margen:40,urlActualizacion:'https://raw.githubusercontent.com/sfllizard-pixel/taller-jd/main/Gestion_Taller.html',
  condPresupuesto:'Presupuesto válido durante 12 días hábiles. Los precios incluyen IVA desglosado. Cualquier trabajo adicional no previsto se comunicará al cliente antes de realizarse.',
  condResguardo:'El taller no se responsabiliza de objetos personales dejados en el vehículo. Las piezas sustituidas quedan a disposición del cliente si así lo indica.',
  pieFactura:'Garantía de las reparaciones según la normativa vigente (3 meses o 2.000 km como mínimo).'});
-const defDB=()=>({config:defCfg(),clientes:[],vehiculos:[],ordenes:[],facturas:[],gastos:[],articulos:[],citas:[],contadores:{},ultimaCopia:null});
+const defDB=()=>({config:defCfg(),clientes:[],vehiculos:[],ordenes:[],facturas:[],gastos:[],articulos:[],citas:[],compras:[],contadores:{},ultimaCopia:null});
 let DB;
 const APP_VERSION=(document.querySelector('meta[name="app-version"]')||{}).content||'1.0.0';
 const NOMBRE_ARCHIVO=(()=>{try{return decodeURIComponent(location.pathname.split('/').pop())||'Gestion_Taller.html'}catch(e){return 'Gestion_Taller.html'}})();
@@ -186,7 +186,7 @@ const IDB={db:null,
   get(k,st='kv'){return new Promise((res,rej)=>{const q=IDB.db.transaction(st).objectStore(st).get(k);q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)})},
   set(k,v,st='kv'){return new Promise((res,rej)=>{const tx=IDB.db.transaction(st,'readwrite');tx.objectStore(st).put(v,k);tx.oncomplete=()=>res();tx.onerror=()=>rej(tx.error);tx.onabort=()=>rej(tx.error)})},
   del(k,st='kv'){return new Promise((res,rej)=>{const tx=IDB.db.transaction(st,'readwrite');tx.objectStore(st).delete(k);tx.oncomplete=()=>res();tx.onerror=()=>rej(tx.error)})}};
-const H={copias:null,programa:null};
+const H={copias:null,programa:null,facturas:null};
 const EST={perm:'none',ultimaAuto:null,errCopia:'',nueva:null,otraPestana:false,conflicto:null};
 async function load(){
   let txt=null,migrar=false;
@@ -196,7 +196,8 @@ async function load(){
   DB.config=Object.assign(defCfg(),DB.config);
   DB.ordenes.forEach(o=>{if(o.estado==='Presupuesto'&&!o.facturaId&&!o.tipo){o.tipo='presupuesto';o.estadoP='Pendiente'}});
   if(migrar&&IDB.db){try{await IDB.set('db',JSON.stringify(DB))}catch(e){}}
-  if(IDB.db){try{H.copias=(await IDB.get('h_copias'))||null;H.programa=(await IDB.get('h_programa'))||null}catch(e){}}
+  if(IDB.db){try{H.copias=(await IDB.get('h_copias'))||null;H.programa=(await IDB.get('h_programa'))||null;H.facturas=(await IDB.get('h_facturas'))||null}catch(e){}}
+  if(H.facturas)EST.permFact=await permiso(H.facturas,false);
   if(H.copias)EST.perm=await permiso(H.copias,false);
 }
 async function permiso(h,pedir){try{if(typeof h.queryPermission!=='function')return 'granted';let p=await h.queryPermission({mode:'readwrite'});if(p!=='granted'&&pedir)p=await h.requestPermission({mode:'readwrite'});return p}catch(e){return 'denied'}}
@@ -614,6 +615,8 @@ function pintaAvisos(){const a=$('#avisos');if(!a)return;const L=[];
   if(H.copias&&EST.conflicto)L.push(`<div class="alert i"><div><b>Copias automáticas en pausa:</b> la carpeta de copias ya tenía otros datos. Elige cuáles usar.</div><button class="btn pri" onclick="T.resolverConflicto()">Elegir</button></div>`);
   else if(H.copias&&EST.perm!=='granted')L.push(`<div class="alert i"><div><b>Copias automáticas en pausa.</b> Pulsa el botón para que se sigan guardando en la carpeta "${esc(H.copias.name)}". Si el navegador pregunta, elige <b>"Permitir en cada visita"</b>.</div><button class="btn pri" onclick="T.activarCopias()">Activar copias</button></div>`);
   else if(H.copias&&EST.errCopia)L.push(`<div class="alert i"><div><b>No se pudo guardar la copia</b> en "${esc(H.copias.name)}" (${esc(EST.errCopia)}). ¿Está conectado el disco, el pendrive o la red?</div><button class="btn" onclick="T.copiaAhora()">Reintentar</button></div>`);
+  if(COMP.trabajando)L.push(`<div class="alert w"><div><b>Leyendo facturas de proveedor…</b> <span id="compMsg">${esc(COMP.msg)}</span></div></div>`);
+  if(H.facturas&&EST.permFact&&EST.permFact!=='granted')L.push(`<div class="alert i"><div><b>Lectura de facturas en pausa.</b> Pulsa el botón para que el programa pueda revisar la carpeta "${esc(H.facturas.name)}". Si el navegador pregunta, elige <b>"Permitir en cada visita"</b>.</div><button class="btn pri" onclick="T.revisarCarpeta(1)">Activar</button></div>`);
   if(EST.nueva)L.push(`<div class="alert w"><div><b>Hay una actualización del programa</b> (versión ${esc(EST.nueva.v)}).</div><button class="btn dark" onclick="T.ofrecerInstalar()">Actualizar</button></div>`);
   a.innerHTML=L.join('');
 }
@@ -984,15 +987,215 @@ V.ajustes=()=>{
    <p class="mut sm">Totales: ${DB.clientes.length} clientes · ${DB.vehiculos.length} vehículos · ${DB.ordenes.length} órdenes · ${DB.facturas.length} facturas · ${DB.gastos.length} gastos · ${DB.articulos.length} recambios.</p></div>`;
 };
 
+
+/* ============ COMPRAS: lectura de facturas de proveedor ============ */
+const LIBS=Object.assign({pdf:'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',pdfw:'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js',
+  tess:'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js',tessOpts:{}},window.__LIBS||{});
+const COMP={trabajando:false,msg:''};
+const getCompra=id=>DB.compras.find(c=>c.id===id);
+function cargarScript(src){return new Promise((res,rej)=>{if(document.querySelector(`script[data-src="${src}"]`))return res();const s=document.createElement('script');s.src=src;s.dataset.src=src;
+  s.onload=res;s.onerror=()=>{s.remove();rej(new Error('No se pudo descargar el lector (¿hay conexión a internet?)'))};document.head.appendChild(s)})}
+async function textoPDF(buf){
+  await cargarScript(LIBS.pdf);try{await cargarScript(LIBS.pdfw)}catch(e){}
+  const L=window.pdfjsLib;L.GlobalWorkerOptions.workerSrc=LIBS.pdfw;
+  const pdf=await L.getDocument({data:buf}).promise,lineas=[],imgs=[];
+  for(let n=1;n<=pdf.numPages;n++){
+    const pg=await pdf.getPage(n),tc=await pg.getTextContent(),its=tc.items.filter(i=>i.str&&i.str.trim()).map(i=>({x:i.transform[4],y:i.transform[5],s:i.str,w:i.width})).sort((a,b)=>b.y-a.y||a.x-b.x);
+    const filas=[];its.forEach(it=>{const f=filas.find(f=>Math.abs(f.y-it.y)<3);if(f)f.it.push(it);else filas.push({y:it.y,it:[it]})});
+    filas.sort((a,b)=>b.y-a.y).forEach(f=>{let t='',fin=null;f.it.sort((a,b)=>a.x-b.x).forEach(it=>{if(fin!==null){const g=it.x-fin;t+=g>12?'    ':g>1.5?' ':''}t+=it.s;fin=it.x+it.w});lineas.push(t)});
+    if(its.length<15){const vp=pg.getViewport({scale:2.5}),cv=document.createElement('canvas');cv.width=vp.width;cv.height=vp.height;await pg.render({canvasContext:cv.getContext('2d'),viewport:vp}).promise;imgs.push(cv)}
+  }
+  return {lineas,imgs};
+}
+let TW=null,ocrProg=null;
+async function ocr(img){
+  await cargarScript(LIBS.tess);
+  if(!TW)TW=await Tesseract.createWorker('spa',1,Object.assign({logger:m=>{if(ocrProg&&m.status==='recognizing text')ocrProg(Math.round(m.progress*100))}},LIBS.tessOpts));
+  const r=await TW.recognize(img);return r.data.text.split('\n').filter(l=>l.trim());
+}
+async function prepImg(file){try{const bm=await createImageBitmap(file),k=bm.width<2400?Math.min(3,2400/bm.width):1,cv=document.createElement('canvas');
+  cv.width=Math.round(bm.width*k);cv.height=Math.round(bm.height*k);const g=cv.getContext('2d');g.filter='grayscale(1) contrast(1.3)';g.drawImage(bm,0,0,cv.width,cv.height);return cv}catch(e){return file}}
+async function extraerTexto(file,prog){
+  const n=(file.name||'').toLowerCase();
+  if(n.endsWith('.pdf')||file.type==='application/pdf'){
+    prog('Abriendo PDF…');const r=await textoPDF(await file.arrayBuffer());if(!r.imgs.length)return {lineas:r.lineas,metodo:'texto'};
+    let L=r.lineas.slice();for(let i=0;i<r.imgs.length;i++){ocrProg=p=>prog(`leyendo página escaneada ${i+1} de ${r.imgs.length}: ${p}%`);L=L.concat(await ocr(r.imgs[i]))}
+    return {lineas:L,metodo:'escaneada'};
+  }
+  if(/\.(jpe?g|png|webp|bmp)$/.test(n)||(file.type||'').startsWith('image/')){ocrProg=p=>prog(`leyendo imagen: ${p}%`);return {lineas:await ocr(await prepImg(file)),metodo:'escaneada'}}
+  throw new Error('formato no compatible (usa PDF, JPG o PNG)');
+}
+/* Interpretación del texto */
+const PROVS=[{re:/ENRIC/i,nombre:'Autorecanvis Enric, S.L.',nif:'B43425115'}];
+const MARCAS='BOSCH MAHLE MANN CASTROL REPSOL MOTUL VALEO BREMBO FEBI SKF GATES CONTINENTAL NGK DENSO LUK SACHS TRW ATE FERODO TEXTAR PURFLUX KNECHT HELLA PHILIPS OSRAM VARTA EXIDE MONROE KYB DAYCO INA ELRING CORTECO ELF SHELL DELPHI MARELLI PIERBURG HENGST FILTRON UFI CHAMPION METELLI JAPANPARTS BLUEPRINT LEMFORDER MEYLE SWAG VEMO VAICO TOPRAN MOOG SNR FAG DOLZ AISIN NISSENS NRF BERU MINTEX JURID BREMSI RYMEC VICTOR REINZ PAYEN WALKER BOSAL KLARIUS ERA FACET HITACHI MAGNETI WAHLER CHAMPION VALVOLINE CEPSA PETRONAS LIQUI MOLY'.split(' ');
+const RX_IMP=/-?\d{1,3}(?:\.\d{3})+,\d{2}(?!\d)|-?\d+[,.]\d{2}(?!\d)/g;
+const aNum=t=>{t=String(t).replace(/[€%\s]/g,'');if(/^-?\d+\.\d{1,2}$/.test(t))return parseFloat(t);return parseFloat(t.replace(/\./g,'').replace(',','.'))||0};
+function interpretar(lineas){
+  const T=lineas.map(l=>String(l).replace(/\s+$/,'')).filter(Boolean),todo=T.join('\n');
+  const r={proveedor:'',nifProv:'',numero:'',fecha:'',base:0,ivaPct:21,cuota:0,total:0,lineas:[],avisos:[]};
+  const miNif=normMat(DB.config.nif),miNom=(DB.config.nombre||'').toUpperCase();
+  const pv=PROVS.find(p=>p.re.test(todo));
+  if(pv){r.proveedor=pv.nombre;r.nifProv=pv.nif}
+  else{const nifs=[...todo.toUpperCase().matchAll(/\b([ABCDEFGHJNPQRSUVW])[- .]?(\d{7})[- .]?([0-9A-J])\b/g)].map(m=>m[1]+m[2]+m[3]).filter(n=>n!==miNif);r.nifProv=nifs[0]||'';
+    const l=T.find(l=>/\b(S\.?L\.?U?|S\.?A\.?U?|S\.?C\.?P\.?|S\.?COOP)\b/i.test(l)&&!(miNom&&l.toUpperCase().includes(miNom)));r.proveedor=(l||'').split(/\s{3,}/)[0].trim().slice(0,80)}
+  for(const l of T){const m=l.match(/(?:n[º°o]\.?\s*(?:de\s*)?(?:factura|fra\.?)|factura\s*n[º°o]?\.?|fra\.?\s*n[º°o]?\.?|n[º°o]\s*documento)\s*[:#.]?\s*([A-Z0-9][A-Z0-9\-\/.]{2,})/i);
+    if(m&&/\d/.test(m[1])){r.numero=m[1].replace(/\.$/,'');break}}
+  if(!r.numero)for(const l of T){const m=l.match(/factura\s*[:#]\s*([A-Z0-9][A-Z0-9\-\/.]{2,})/i);if(m&&/\d/.test(m[1])){r.numero=m[1].replace(/\.$/,'');break}}
+  const fm=todo.match(/fecha[^\n\d]{0,25}(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})/i)||todo.match(/\b(\d{1,2})[\/\-.](\d{1,2})[\/\-.](20\d{2})\b/);
+  if(fm){let y=+fm[3];if(y<100)y+=2000;const mo=+fm[2],d=+fm[1];if(mo>=1&&mo<=12&&d>=1&&d<=31)r.fecha=`${y}-${pad(mo)}-${pad(d)}`}
+  const imps=l=>(l.match(RX_IMP)||[]).map(aNum);
+  const busca=re=>{for(const l of T)if(re.test(l)){const v=imps(l);if(v.length)return v[v.length-1]}return 0};
+  r.total=busca(/total\s*(factura|fra|a\s*pagar|documento)|importe\s*total|total\s*€|^\s*total\s*[:\d€]/i)||busca(/\btotal\b/i);
+  r.base=busca(/base\s*imp|^\s*base\b|base\s*[:\d]|subtotal|total\s*neto|importe\s*neto/i);
+  const ivaL=T.find(l=>/\bi\.?v\.?a\.?\b|cuota/i.test(l)&&!/base|incl|total|c\.?i\.?f|n\.?i\.?f/i.test(l)&&imps(l).length);
+  if(ivaL){const pm=ivaL.match(/(\d{1,2})(?:[.,]0+)?\s*%/);if(pm&&[21,10,4,0].includes(+pm[1]))r.ivaPct=+pm[1];const v=imps(ivaL);r.cuota=v[v.length-1]}
+  const k=r.ivaPct/100;
+  if(!r.base&&r.total)r.base=r2(r.total/(1+k));
+  if(!r.cuota&&r.base)r.cuota=r2(r.base*k);
+  if(!r.total)r.total=r2(r.base+r.cuota);
+  if(Math.abs(r.base+r.cuota-r.total)>0.05){const c=r2(r.base*k);if(Math.abs(r.base+c-r.total)<=0.05)r.cuota=c;else{r.avisos.push('Los totales leídos no cuadran entre sí: revísalos.')}}
+  const excl=/^\s*(total|base|subtotal|i\.?v\.?a|cuota|neto)\b|total\s*(factura|fra|a pagar|bruto|neto|l[ií]neas)|base\s*imp|forma\s*de\s*pago|vencim|tel[eé]?f|registro\s*mercantil|c\.?i\.?f|n\.?i\.?f|p[aá]gina|^\s*fecha|cliente\s*:/i;
+  for(const l of T){
+    if(excl.test(l))continue;
+    const m=l.match(/^(.*?)((?:\s+-?\d[\d.,]*%?){2,})\s*€?\s*$/);if(!m)continue;
+    const nt=m[2].trim().split(/\s+/);const ult=nt[nt.length-1];if(!/[.,]\d{2}$/.test(ult))continue;
+    const vals=nt.map(aNum),imp=vals[vals.length-1];if(!(imp>0))continue;
+    const izq=m[1].trim();if(!/[A-Za-zÁÉÍÓÚÑáéíóúñ]{3,}/.test(izq))continue;
+    let cant=1,precio=imp,dto=0,ok=false;const prev=vals.slice(0,-1);
+    for(let i=0;i<prev.length&&!ok;i++)for(let j=0;j<prev.length&&!ok;j++){if(i===j)continue;const q=prev[i],p=prev[j];if(!(q>0&&p>0&&q<10000))continue;
+      const ds=[0,...prev.filter((x,z)=>z!==i&&z!==j&&x>0&&x<100)];for(const d of ds)if(Math.abs(q*p*(1-d/100)-imp)<=Math.max(0.02,imp*0.006)){cant=q;dto=d;ok=true;const pr=imp/(q*(1-d/100)),p2=r2(pr);precio=Math.abs(p2-pr)<0.006?p2:Math.round(pr*10000)/10000;break}}
+    if(!ok&&prev.length){precio=prev[prev.length-1];cant=precio?r2(imp/precio):1;if(!(cant>0&&cant<10000)){cant=1;precio=imp}}
+    let cols=izq.split(/\s{3,}/).map(x=>x.trim()).filter(Boolean),ref='',marca='',desc='';
+    const esRef=t=>/\d/.test(t)&&/^[A-Z0-9][A-Z0-9\-\/.]{2,}$/i.test(t)&&!/^\d{1,2}[\/.]\d/.test(t);
+    if(cols.length>1){if(esRef(cols[0]))ref=cols.shift();if(cols.length>1&&(MARCAS.includes(cols[cols.length-1].toUpperCase())||/^[A-Z][A-Z\- ]{2,}$/.test(cols[cols.length-1])))marca=cols.pop();desc=cols.join(' ')}
+    else{const w=izq.split(/\s+/);if(w.length>1&&esRef(w[0]))ref=w.shift();
+      const im=w.findIndex((x,z)=>z>0&&MARCAS.includes(x.toUpperCase().replace(/[^A-Z]/g,'')));if(im>0){marca=w[im];w.splice(im,1)}desc=w.join(' ')}
+    r.lineas.push({ref,desc:desc.replace(/\s+/g,' ').trim(),marca,cant,coste:precio,dto,stock:true});
+  }
+  const sl=sum(r.lineas,l=>num(l.cant)*num(l.coste)*(1-num(l.dto)/100));
+  if(r.lineas.length&&r.base&&Math.abs(sl-r.base)>0.05)r.avisos.push(`La suma de las líneas (${fE(sl)}) no coincide con la base imponible (${fE(r.base)}): puede que falte alguna línea, que haya portes o que algún número se haya leído mal.`);
+  if(!r.lineas.length)r.avisos.push('No se ha encontrado ninguna línea de recambios: añádelas a mano o revisa el texto leído.');
+  return r;
+}
+/* Carpeta y proceso */
+async function elegirCarpetaFact(){
+  if(!FS_OK)return toast('Este navegador no deja elegir carpetas. Usa Google Chrome o Microsoft Edge.',1);
+  let h;try{h=await window.showDirectoryPicker({id:'facturas-prov',mode:'readwrite',startIn:'documents'})}catch(e){if(e&&e.name!=='AbortError')toast('No se pudo usar esa carpeta: '+(e.message||e),1);return}
+  H.facturas=h;EST.permFact='granted';if(IDB.db){try{await IDB.set('h_facturas',h)}catch(e){}}render();revisarCarpeta(1);
+}
+async function revisarCarpeta(manual){
+  if(!H.facturas||COMP.trabajando||!DB)return;
+  const pm=await permiso(H.facturas,!!manual);EST.permFact=pm;if(pm!=='granted'){pintaAvisos();return}
+  const nuevos=[];
+  try{for await(const [n,h] of H.facturas.entries()){if(h.kind!=='file'||!/\.(pdf|jpe?g|png)$/i.test(n))continue;const f=await h.getFile();
+    if(DB.compras.some(c=>c.origen==='carpeta'&&c.archivo===n&&c.tam===f.size))continue;nuevos.push(f)}}
+  catch(e){if(manual)toast('No se pudo leer la carpeta: '+((e&&e.message)||e),1);return}
+  pintaAvisos();
+  if(!nuevos.length){if(manual)toast('No hay facturas nuevas en la carpeta');return}
+  await procesarArchivos(nuevos,'carpeta');
+}
+function subirFacturas(files){if(files&&files.length)procesarArchivos([...files],'subida')}
+async function procesarArchivos(files,origen){
+  if(COMP.trabajando)return toast('Espera a que termine la lectura en curso',1);
+  COMP.trabajando=true;let ok=0;const pc=()=>{const e=$('#compMsg');if(e)e.textContent=COMP.msg;else pintaAvisos()};
+  for(let i=0;i<files.length;i++){const f=files[i];COMP.msg=`${f.name} (${i+1} de ${files.length})`;pc();
+    try{const t=await extraerTexto(f,m=>{COMP.msg=`${f.name}: ${m}`;pc()}),r=interpretar(t.lineas),id=uid();
+      if(IDB.db){try{await IDB.set('doc_'+id,f,'fotos')}catch(e){}}
+      DB.compras.push(Object.assign({id,estado:'pendiente',archivo:f.name,tam:f.size,origen,leida:new Date().toISOString(),metodo:t.metodo,texto:t.lineas.join('\n')},r));save();ok++}
+    catch(e){toast(`No se pudo leer ${f.name}: ${(e&&e.message)||e}`,1)}}
+  COMP.trabajando=false;COMP.msg='';render();
+  if(ok)toast(ok===1?'Factura leída. Revísala en Almacén → Compras':ok+' facturas leídas. Revísalas en Almacén → Compras');
+}
+async function moverArchivo(c,sub){if(c.origen!=='carpeta'||!H.facturas)return;
+  try{if(await permiso(H.facturas,false)!=='granted')return;const f=await (await H.facturas.getFileHandle(c.archivo)).getFile();
+    const d=await H.facturas.getDirectoryHandle(sub,{create:true});await escribir(d,c.archivo,f);await H.facturas.removeEntry(c.archivo)}catch(e){}}
+/* Edición y confirmación */
+function updC(id,k,v){const c=getCompra(id);if(!c||c.estado!=='pendiente')return;c[k]=['base','cuota','total','ivaPct'].includes(k)?num(v):v;
+  if(k==='base'||k==='ivaPct'){c.cuota=r2(num(c.base)*num(c.ivaPct)/100);c.total=r2(num(c.base)+c.cuota)}save();render()}
+function updCL(id,i,k,v){const c=getCompra(id);if(!c||c.estado!=='pendiente')return;const l=c.lineas[i];l[k]=k==='stock'?!!v:['cant','coste','dto'].includes(k)?num(v):v;save();render()}
+function delCL(id,i){const c=getCompra(id);c.lineas.splice(i,1);save();render()}
+function addCL(id){const c=getCompra(id);c.lineas.push({ref:'',desc:'',marca:'',cant:1,coste:0,dto:0,stock:true});save();render()}
+const artPorRef=(ref,desc)=>{const n=normMat(ref);if(n)return DB.articulos.find(a=>normMat(a.ref)===n);const d=String(desc||'').trim().toLowerCase();return d?DB.articulos.find(a=>!a.ref&&a.descripcion.trim().toLowerCase()===d):null};
+function confirmarCompra(id){
+  const c=getCompra(id);if(!c.proveedor.trim())return toast('Falta el proveedor',1);if(!(num(c.total)>0))return toast('Falta el total de la factura',1);
+  const L=c.lineas.filter(l=>l.stock&&l.desc.trim()),nuevos=L.filter(l=>!artPorRef(l.ref,l.desc)).length;
+  const dup=DB.gastos.find(g=>c.numero&&g.numero===c.numero&&normMat(g.nifProv||g.proveedor)===normMat(c.nifProv||c.proveedor));
+  confirmar(`${dup?`<b style="color:var(--acc)">Atención: ya hay apuntada una factura ${esc(c.numero)} de este proveedor.</b><br><br>`:''}Se apuntará la factura <b>${esc(c.numero||'sin número')}</b> de <b>${esc(c.proveedor)}</b> por <b>${fE(c.total)}</b> en Gastos (para el IVA)${L.length?` y se sumarán <b>${L.length}</b> recambios al stock${nuevos?` (${nuevos} nuevos, con precio de venta = coste + ${num(DB.config.margen)}%)`:''}`:''}. ¿Continuar?`,async()=>{
+    const g={id:uid(),fecha:c.fecha||hoy(),proveedor:c.proveedor,nifProv:c.nifProv,numero:c.numero,concepto:'Compra de recambios'+(c.lineas.length?` (${c.lineas.length} líneas)`:''),categoria:'Recambios',
+      base:num(c.base),ivaPct:num(c.ivaPct),cuota:num(c.cuota),total:num(c.total),deducible:true,pagada:false,compraId:c.id};
+    DB.gastos.push(g);
+    L.forEach(l=>{const neto=r2(num(l.coste)*(1-num(l.dto)/100));let a=artPorRef(l.ref,l.desc);
+      if(!a){a={id:uid(),ref:l.ref,descripcion:l.desc,marca:l.marca,proveedor:c.proveedor,ubicacion:'',stock:0,stockMin:0,coste:neto,pvp:r2(neto*(1+num(DB.config.margen)/100)),iva:21};DB.articulos.push(a);l.nuevo=true}
+      else{a.coste=neto;if(!a.marca&&l.marca)a.marca=l.marca;if(!a.proveedor)a.proveedor=c.proveedor}
+      a.stock=r2(num(a.stock)+num(l.cant));l.articuloId=a.id});
+    c.estado='confirmada';c.gastoId=g.id;c.confirmada=hoy();save();await moverArchivo(c,'procesadas');toast('Compra confirmada: stock y gastos actualizados');go('compras');
+  },'Confirmar compra');
+}
+function descartarCompra(id){confirmar('¿Descartar esta factura? No se apuntará nada. El archivo se moverá a la subcarpeta "descartadas".',async()=>{const c=getCompra(id);c.estado='descartada';save();await moverArchivo(c,'descartadas');go('compras')},'Descartar')}
+function borrarCompra(id){confirmar('¿Quitar esta lectura de la lista? (El gasto y el stock ya apuntados no se tocan.)',()=>{DB.compras=DB.compras.filter(c=>c.id!==id);save();go('compras')},'Quitar')}
+/* Vistas */
+V.compras=()=>{
+  const P=DB.compras.filter(c=>c.estado==='pendiente').sort((a,b)=>(b.leida||'').localeCompare(a.leida||'')),
+        Hh=DB.compras.filter(c=>c.estado!=='pendiente').sort((a,b)=>(b.leida||'').localeCompare(a.leida||'')).slice(0,40);
+  const fila=c=>`<tr class="clk" onclick="T.go('compra-${c.id}')"><td><b>${esc(c.proveedor||'¿Proveedor?')}</b><br><span class="mut sm">${esc(c.archivo)}</span></td><td>${esc(c.numero||'—')}</td><td>${fD(c.fecha)}</td><td class="num">${c.lineas.length}</td><td class="num"><b>${fE(c.total)}</b></td>
+    <td>${c.estado==='pendiente'?(c.avisos&&c.avisos.length?'<span class="tag t-amar">Revisar</span>':'<span class="tag t-azul">Lista</span>'):c.estado==='confirmada'?'<span class="tag t-verde">Confirmada</span>':'<span class="tag t-gris">Descartada</span>'}</td></tr>`;
+  const tabla=L=>`<table class="stack"><thead><tr><th>Proveedor</th><th>Nº factura</th><th>Fecha</th><th class="num">Líneas</th><th class="num">Total</th><th>Estado</th></tr></thead><tbody>${L.map(fila).join('')}</tbody></table>`;
+  return `<div class="hd"><div><h1>Compras</h1><p>Facturas de proveedores leídas por el programa. Revísalas y confírmalas para que entren en el stock y en el IVA.</p></div>
+   <label class="btn pri">Subir factura (PDF o foto)…<input type="file" accept=".pdf,application/pdf,image/*" multiple style="display:none" onchange="T.subirFacturas(this.files);this.value=''"></label></div>
+  <div class="card"><h3>Carpeta de facturas de proveedores</h3>
+   ${!FS_OK?'<p class="mut" style="margin:0">Para usar una carpeta hace falta Google Chrome o Microsoft Edge. Mientras, puedes subir las facturas con el botón de arriba.</p>'
+   :H.facturas?`<p style="margin-top:0">El programa revisa la carpeta <b>${esc(H.facturas.name)}</b> al abrirse y cada 2 minutos. Guarda ahí los PDF que te mandan por correo (o fotos de las facturas en papel) y aparecerán abajo para revisar. Las ya confirmadas se mueven a la subcarpeta <b>procesadas</b>.</p>
+     <div class="row"><button class="btn dark" onclick="T.revisarCarpeta(1)">Revisar carpeta ahora</button><button class="btn" onclick="T.elegirCarpetaFact()">Cambiar carpeta…</button></div>`
+   :`<p style="margin-top:0">Elige una carpeta (por ejemplo <b>OneDrive\\Facturas proveedores</b>). Cuando guardes ahí una factura, el programa la leerá sola.</p><button class="btn pri" onclick="T.elegirCarpetaFact()">Elegir carpeta de facturas…</button>`}
+   <div class="row" style="margin-top:14px"><label class="f" style="max-width:260px"><span>Margen para recambios nuevos (%)</span><input type="number" step="1" value="${esc(DB.config.margen)}" onchange="T.setMargen(this.value)"></label>
+    <span class="mut sm" style="max-width:520px">Cuando una factura trae un recambio que no está en el inventario, se da de alta con precio de venta = coste + este margen. Luego lo puedes cambiar en Recambios.</span></div></div>
+  <div class="card"><h3>Pendientes de revisar (${P.length})</h3>${P.length?tabla(P):'<div class="empty">No hay facturas pendientes.</div>'}</div>
+  ${Hh.length?`<div class="card"><h3>Últimas procesadas</h3>${tabla(Hh)}</div>`:''}`;
+};
+V.compra=id=>{
+  const c=getCompra(id);if(!c)return '<div class="empty"><b>Compra no encontrada</b></div>';
+  const ed=c.estado==='pendiente',dis=ed?'':'disabled',fn=(k,t)=>`onchange="T.updC('${c.id}','${k}',this.value)" ${dis}`;
+  const sl=sum(c.lineas,l=>num(l.cant)*num(l.coste)*(1-num(l.dto)/100));
+  setTimeout(async()=>{const box=$('#docPrev');if(!box)return;let b=null;try{b=IDB.db&&await IDB.get('doc_'+c.id,'fotos')}catch(e){}
+    if(!b){box.innerHTML='<div class="empty">Documento no disponible en este ordenador.</div>';return}const u=URL.createObjectURL(b);
+    box.innerHTML=/pdf$/i.test(c.archivo)||b.type==='application/pdf'?`<iframe src="${u}" title="Factura" style="width:100%;height:640px;border:0;border-radius:8px;background:#fff"></iframe>`:`<img src="${u}" alt="Factura" style="width:100%;border-radius:8px">`},0);
+  return `<div class="hd"><div><p><a href="#compras">← Compras</a></p><h1>${esc(c.proveedor||'Factura de proveedor')}</h1><p>${esc(c.archivo)} · ${c.metodo==='escaneada'?'leída de imagen escaneada':'leída del texto del PDF'}</p></div>
+   <div class="row">${ed?`<button class="btn" onclick="T.descartarCompra('${c.id}')">Descartar</button><button class="btn pri" onclick="T.confirmarCompra('${c.id}')">Confirmar compra</button>`
+     :`${c.estado==='confirmada'?`<span class="tag t-verde" style="padding:8px 12px">Confirmada el ${fD(c.confirmada)}</span>`:'<span class="tag t-gris" style="padding:8px 12px">Descartada</span>'}<button class="btn del" onclick="T.borrarCompra('${c.id}')">Quitar de la lista</button>`}</div></div>
+  ${ed&&c.avisos&&c.avisos.length?`<div class="alert w"><div>${c.avisos.map(esc).join('<br>')}</div></div>`:''}
+  ${ed?'<div class="alert i"><div>Comprueba los datos con el documento de la derecha y corrige lo que haga falta antes de confirmar. Los cambios se guardan solos.</div></div>':''}
+  <div class="grid g2">
+   <div class="card"><h3>Datos de la factura</h3><div class="fg">
+    <label class="f w2"><span>Proveedor</span><input value="${esc(c.proveedor)}" ${fn('proveedor')}></label><label class="f"><span>NIF proveedor</span><input value="${esc(c.nifProv)}" ${fn('nifProv')}></label>
+    <label class="f"><span>Nº factura</span><input value="${esc(c.numero)}" ${fn('numero')}></label><label class="f"><span>Fecha</span><input type="date" value="${esc(c.fecha)}" ${fn('fecha')}></label>
+    <label class="f"><span>Base imponible (€)</span><input type="number" step="0.01" value="${c.base}" ${fn('base')}></label>
+    <label class="f"><span>IVA %</span><select ${fn('ivaPct')}>${IVAS.map(t=>`<option ${num(c.ivaPct)===t?'selected':''}>${t}</option>`).join('')}</select></label>
+    <label class="f"><span>Cuota IVA (€)</span><input type="number" step="0.01" value="${c.cuota}" ${fn('cuota')}></label>
+    <label class="f"><span>Total factura (€)</span><input type="number" step="0.01" value="${c.total}" ${fn('total')} style="font-weight:700"></label></div>
+    <p class="sm" style="margin-bottom:0">Suma de las líneas: <b>${fE(sl)}</b> ${Math.abs(sl-num(c.base))<=0.05?'<span class="tag t-verde">cuadra con la base</span>':'<span class="tag t-amar">no cuadra con la base</span>'}</p></div>
+   <div class="card" style="padding:10px"><div id="docPrev"><div class="empty">Cargando documento…</div></div></div></div>
+  <div class="card"><h3>Recambios de la factura ${ed?`<button class="btn sm" onclick="T.addCL('${c.id}')">+ Añadir línea</button>`:''}</h3>
+   <div class="scroll"><table class="lin"><thead><tr><th title="Sumar al stock">Stock</th><th>Ref.</th><th>Descripción</th><th>Marca</th><th class="num">Cant.</th><th class="num">Coste €</th><th class="num">Dto %</th><th class="num">Importe</th><th>En inventario</th><th></th></tr></thead><tbody>
+   ${c.lineas.length?c.lineas.map((l,i)=>{const a=artPorRef(l.ref,l.desc),u=(k,ex='')=>`onchange="T.updCL('${c.id}',${i},'${k}',this.value)" ${dis} ${ex}`;return `<tr>
+    <td><input type="checkbox" ${l.stock?'checked':''} ${dis} onchange="T.updCL('${c.id}',${i},'stock',this.checked)" style="width:20px;min-height:20px"></td>
+    <td><input value="${esc(l.ref)}" ${u('ref')} style="width:140px"></td><td><input value="${esc(l.desc)}" ${u('desc')} style="min-width:200px"></td><td><input value="${esc(l.marca)}" ${u('marca')} style="width:100px"></td>
+    <td><input class="w-n" type="number" step="0.01" value="${l.cant}" ${u('cant')}></td><td><input class="w-n" type="number" step="0.01" value="${l.coste}" ${u('coste')}></td><td><input class="w-n" type="number" step="0.01" value="${l.dto||0}" ${u('dto')}></td>
+    <td class="num">${fE(num(l.cant)*num(l.coste)*(1-num(l.dto)/100))}</td>
+    <td class="sm">${c.estado==='confirmada'?(l.nuevo?'Alta nueva':l.articuloId?'Stock sumado':''):a?`Sí · stock ${num(a.stock)}`:'<span class="tag t-azul">Nuevo</span>'}</td>
+    <td>${ed?`<button class="ic" title="Quitar línea" onclick="T.delCL('${c.id}',${i})">×</button>`:''}</td></tr>`}).join(''):`<tr><td colspan="10" class="empty">Sin líneas.</td></tr>`}
+   </tbody></table></div><p class="mut sm">Desmarca "Stock" en las líneas que no sean recambios (portes, envases…): se apuntan en el gasto pero no en el inventario.</p></div>
+  <details class="card"><summary>Ver el texto que ha leído el programa</summary><pre style="white-space:pre-wrap;font-size:13px;margin:10px 0 0">${esc(c.texto||'')}</pre></details>`;
+};
+
 /* ============ ROUTER ============ */
-const NAV=[['inicio','Inicio'],['-','Taller'],['agenda','Agenda'],['ordenes','Órdenes de trabajo'],['-','Clientes'],['clientes','Clientes'],['vehiculos','Vehículos'],['-','Ventas'],['presupuestos','Presupuestos'],['facturas','Facturas'],['-','Contabilidad'],['gastos','Gastos y compras'],['iva','IVA y libros'],['-','Almacén'],['inventario','Recambios'],['-',''],['ajustes','Ajustes']];
-const PADRE={presupuesto:'presupuestos',orden:'ordenes',vehiculo:'vehiculos',cliente:'clientes',factura:'facturas'};
+const NAV=[['inicio','Inicio'],['-','Taller'],['agenda','Agenda'],['ordenes','Órdenes de trabajo'],['-','Clientes'],['clientes','Clientes'],['vehiculos','Vehículos'],['-','Ventas'],['presupuestos','Presupuestos'],['facturas','Facturas'],['-','Contabilidad'],['gastos','Gastos y compras'],['iva','IVA y libros'],['-','Almacén'],['inventario','Recambios'],['compras','Compras'],['-',''],['ajustes','Ajustes']];
+const PADRE={compra:'compras',presupuesto:'presupuestos',orden:'ordenes',vehiculo:'vehiculos',cliente:'clientes',factura:'facturas'};
 function go(h){if(location.hash==='#'+h)render();else location.hash=h}
 function render(){
   const raw=location.hash.slice(1)||'inicio',i=raw.indexOf('-'),v=i>0?raw.slice(0,i):raw,id=i>0?raw.slice(i+1):null;
   const act=PADRE[v]||v;
-  const activas=DB.ordenes.filter(o=>['Pendiente','En reparación','Esperando piezas','Terminado'].includes(o.estado)).length,pend=DB.facturas.filter(f=>!f.cobrada&&f.total>0).length,npres=PRES().filter(p=>p.estadoP==='Pendiente').length;
-  $('#nav').innerHTML=NAV.map(([k,t])=>k==='-'?`<div class="grp">${t}</div>`:`<a href="#${k}" class="${k===act?'on':''}">${t}${k==='ordenes'&&activas?`<span class="cnt">${activas}</span>`:''}${k==='presupuestos'&&npres?`<span class="cnt">${npres}</span>`:''}${k==='facturas'&&pend?`<span class="cnt">${pend}</span>`:''}</a>`).join('');
+  const activas=DB.ordenes.filter(o=>['Pendiente','En reparación','Esperando piezas','Terminado'].includes(o.estado)).length,pend=DB.facturas.filter(f=>!f.cobrada&&f.total>0).length,npres=PRES().filter(p=>p.estadoP==='Pendiente').length,ncomp=DB.compras.filter(c=>c.estado==='pendiente').length;
+  $('#nav').innerHTML=NAV.map(([k,t])=>k==='-'?`<div class="grp">${t}</div>`:`<a href="#${k}" class="${k===act?'on':''}">${t}${k==='ordenes'&&activas?`<span class="cnt">${activas}</span>`:''}${k==='compras'&&ncomp?`<span class="cnt">${ncomp}</span>`:''}${k==='presupuestos'&&npres?`<span class="cnt">${npres}</span>`:''}${k==='facturas'&&pend?`<span class="cnt">${pend}</span>`:''}</a>`).join('');
   $('#bname').innerHTML=esc(DB.config.nombre)+'<small>Gestión de taller</small>';
   $('#blogo').innerHTML=DB.config.logo?`<img src="${esc(DB.config.logo)}" alt="Logo">`:'<i>T</i>';
   ORD=null;pintaAvisos();$('#ver').textContent='Versión '+APP_VERSION;
@@ -1076,6 +1279,8 @@ window.T={go,ui,updO,updL,delL,addL,addArt,setVehOrden,facturarOrden,borrarOrden
   printO:t=>{if(ORD)imprimir(docOrden(ORD,t))},printF:id=>{const f=getF(id);imprimir(docHTML(f.tipo==='rectificativa'?'RECT':'FACTURA',f))},
   printIVA:(y,q)=>imprimir(docIVA(y,q)),guardarSalir:()=>{save();toast('Guardado');go(esPres(ORD)?'presupuestos':'ordenes')},
   csvE:csvEmitidas,csvR:csvRecibidas,exportar,importar,ejemplo,borrarTodo,borrarVeh,borrarCli,borrarGasto,borrarArt,borrarCita,citaOrden,subirLogo,quitarLogo,
+  setMargen:v=>{DB.config.margen=parseFloat(v)||0;save();toast('Margen guardado')},
+  elegirCarpetaFact,revisarCarpeta,subirFacturas,updC,updCL,delCL,addCL,confirmarCompra,descartarCompra,borrarCompra,
   nuevoPresupuesto,aceptarP,rechazarP,reabrirP,addFotos,verFoto,
   elegirCopias,activarCopias,copiaAhora,quitarCopias,restaurarCarpeta,resolverConflicto,vincularPrograma,buscarActualizacion:()=>buscarActualizacion(false),ofrecerInstalar,actualizarDesdeArchivo,volverAnterior,guardarURL,
   _dbg:{H,EST,copiaAuto,leerVersion}};
@@ -1092,7 +1297,7 @@ $('#bNuevoVeh').onclick=()=>formVehiculo();
 window.addEventListener('hashchange',()=>{render();window.scrollTo(0,0)});
 try{const bc=new BroadcastChannel('gestion_taller');bc.onmessage=e=>{if(e.data==='hola')bc.postMessage('aqui');if(e.data==='hola'||e.data==='aqui'){EST.otraPestana=true;pintaAvisos()}};bc.postMessage('hola')}catch(e){}
 $('#view').innerHTML='<div class="empty">Cargando…</div>';
-load().then(()=>{render();copiaAuto();buscarActualizacion(true);setInterval(()=>buscarActualizacion(true),30*60*1000)}).catch(e=>{DB=DB||defDB();render();toast('Error al cargar los datos: '+((e&&e.message)||e),1)});
+load().then(()=>{render();copiaAuto();buscarActualizacion(true);setInterval(()=>buscarActualizacion(true),30*60*1000);setTimeout(()=>revisarCarpeta(0),1500);setInterval(()=>revisarCarpeta(0),2*60*1000)}).catch(e=>{DB=DB||defDB();render();toast('Error al cargar los datos: '+((e&&e.message)||e),1)});
 }
 </script>
 </body>
