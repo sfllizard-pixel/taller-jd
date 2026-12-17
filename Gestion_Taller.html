@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Gestión de Taller</title>
 <meta name="app-id" content="gestion-taller">
-<meta name="app-version" content="1.2.0">
+<meta name="app-version" content="1.2.1">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
 <style>
@@ -170,6 +170,8 @@ const defDB=()=>({config:defCfg(),clientes:[],vehiculos:[],ordenes:[],facturas:[
 let DB;
 const APP_VERSION=(document.querySelector('meta[name="app-version"]')||{}).content||'1.0.0';
 const NOMBRE_ARCHIVO=(()=>{try{return decodeURIComponent(location.pathname.split('/').pop())||'Gestion_Taller.html'}catch(e){return 'Gestion_Taller.html'}})();
+const RUTA_PROGRAMA=(()=>{try{let r=decodeURIComponent(location.pathname);if(location.protocol==='file:'){r=r.replace(/^\/([A-Za-z]:)/,'$1').replace(/\//g,'\\')}return r}catch(e){return location.pathname}})();
+const CARPETA_PROGRAMA=RUTA_PROGRAMA.replace(/[\\\/][^\\\/]*$/,'');
 const FS_OK=typeof window.showDirectoryPicker==='function';
 const IDB={db:null,
   open(){return new Promise((res,rej)=>{const r=indexedDB.open('gestion_taller',2);r.onupgradeneeded=()=>{const d=r.result;if(!d.objectStoreNames.contains('kv'))d.createObjectStore('kv');if(!d.objectStoreNames.contains('fotos'))d.createObjectStore('fotos')};r.onsuccess=()=>{IDB.db=r.result;res()};r.onerror=()=>rej(r.error)})},
@@ -568,7 +570,7 @@ function leerVersion(html){if(!/<meta name="app-id" content="gestion-taller">/.t
 async function vincularPrograma(){
   if(!FS_OK)return toast('Este navegador no permite actualizar así. Usa Google Chrome o Microsoft Edge.',1);
   let h;try{h=await window.showDirectoryPicker({id:'programa-taller',mode:'readwrite'})}catch(e){if(e&&e.name!=='AbortError')toast('No se pudo usar esa carpeta: '+(e.message||e),1);return}
-  try{await h.getFileHandle(NOMBRE_ARCHIVO)}catch(e){return toast(`En la carpeta "${h.name}" no está el archivo ${NOMBRE_ARCHIVO}. Elige la carpeta donde está instalado el programa.`,1)}
+  try{await h.getFileHandle(NOMBRE_ARCHIVO)}catch(e){return abrirModal('Esa no es la carpeta del programa',`<p style="margin-top:0">En la carpeta <b>${esc(h.name)}</b> no está el archivo <b>${esc(NOMBRE_ARCHIVO)}</b> que tienes abierto ahora.</p><p>El programa que estás usando está en:</p><p style="font-weight:700;word-break:break-all;background:var(--bg);padding:10px;border-radius:8px">${esc(CARPETA_PROGRAMA)}</p><p>Pulsa otra vez <b>Vincular carpeta del programa</b> y elige esa carpeta.</p>`,{ancho:600})}
   H.programa=h;if(IDB.db){try{await IDB.set('h_programa',h)}catch(e){}}toast('Carpeta del programa vinculada');render();
 }
 async function buscarActualizacion(silencio){
@@ -936,7 +938,7 @@ V.ajustes=()=>{
   <div class="card" id="actualizar"><h3>Actualizaciones del programa</h3>
    <p style="margin-top:0">Versión instalada: <b>${esc(APP_VERSION)}</b>. Actualizar el programa <b>no borra ningún dato</b>: los datos van aparte. Antes de actualizar se guarda la versión anterior por si hay que volver atrás.</p>
    ${!FS_OK?`<div class="alert w" style="margin:0">Para actualizar desde aquí hace falta Google Chrome o Microsoft Edge. También puedes cerrar el programa y sustituir el archivo ${esc(NOMBRE_ARCHIVO)} por el nuevo.</div>`
-   :!H.programa?`<p>Para poder actualizar con un botón, vincula <b>una sola vez</b> la carpeta donde está el archivo <b>${esc(NOMBRE_ARCHIVO)}</b>.</p><button class="btn pri" onclick="T.vincularPrograma()">Vincular carpeta del programa…</button>`
+   :!H.programa?`<p>Para poder actualizar con un botón, vincula <b>una sola vez</b> la carpeta donde está el archivo <b>${esc(NOMBRE_ARCHIVO)}</b>. Ahora mismo el programa se está abriendo desde:<br><b style="word-break:break-all">${esc(CARPETA_PROGRAMA)}</b></p><button class="btn pri" onclick="T.vincularPrograma()">Vincular carpeta del programa…</button>`
    :`<p class="sm">Carpeta del programa: <b>${esc(H.programa.name)}</b> <button class="btn sm" onclick="T.vincularPrograma()">Cambiar</button></p>
      <div class="row">${DB.config.urlActualizacion?'<button class="btn dark" onclick="T.buscarActualizacion()">Buscar actualizaciones</button>':''}
      <label class="btn ${DB.config.urlActualizacion?'':'dark'}">Instalar actualización desde archivo…<input type="file" accept=".html,text/html" style="display:none" onchange="T.actualizarDesdeArchivo(this.files[0]);this.value=''"></label>
