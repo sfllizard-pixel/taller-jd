@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Gestión de Taller</title>
 <meta name="app-id" content="gestion-taller">
-<meta name="app-version" content="1.2.3">
+<meta name="app-version" content="1.3.0">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
 <style>
@@ -50,6 +50,11 @@ main{padding:0 0 60px}
 .ver{color:#7d838c;font-size:12px;padding:16px 12px 0}
 details summary{cursor:pointer;color:var(--mut);font-weight:600;padding:6px 0}
 .card ul{margin:6px 0 12px;padding-left:20px}
+.tri{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-bottom:16px}
+.tri button{font:inherit;text-align:left;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:12px 14px;cursor:pointer;display:flex;flex-direction:column;gap:2px;min-height:44px}
+.tri button:hover{border-color:var(--mut)}.tri button span{font-weight:700}.tri button small{color:var(--mut);font-size:13px}
+.tri button b{font:700 22px "Barlow Condensed",Barlow,system-ui,sans-serif;margin-top:4px;white-space:nowrap}
+.tri button.on{background:var(--side);border-color:var(--side);color:#fff}.tri button.on small{color:#b9bdc4}
 .fotos{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
 .fotos button{padding:0;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--bg);aspect-ratio:4/3;cursor:pointer}
 .fotos img{width:100%;height:100%;object-fit:cover;display:block}
@@ -132,6 +137,7 @@ tr.clk{cursor:pointer}tr.clk:hover td{background:var(--acc2)}
 .preview{overflow:auto;border:1px solid var(--line);border-radius:12px;background:#e9e9e9;padding:16px}
 @media print{#app,#modal,#toast{display:none!important}#print{display:block}body{background:#fff}.doc{padding:0;max-width:none}@page{margin:14mm}}
 @media(max-width:900px){#app{grid-template-columns:1fr}#side{position:static;height:auto;padding:10px}#nav{display:flex;overflow-x:auto;gap:4px}#nav a{flex:none}#nav .grp{display:none}#nav .cnt{margin-left:6px}.brand{padding-bottom:8px}.g4{grid-template-columns:repeat(2,minmax(0,1fr))}.g3{grid-template-columns:1fr}}
+@media(max-width:900px){.tri{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:600px){.g2{grid-template-columns:1fr}.fg .w2{grid-column:1/-1}h1{font-size:28px}.doc .dg{grid-template-columns:1fr}
 table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--mut);font-size:13px}.stack td:empty{display:none}}
 </style>
@@ -613,7 +619,7 @@ function pintaAvisos(){const a=$('#avisos');if(!a)return;const L=[];
 }
 
 /* ============ VISTAS ============ */
-const UI={pe:'Pendiente',pq:'',oe:'activas',oq:'',fy:new Date().getFullYear(),fe:'',fq:'',iy:new Date().getFullYear(),iq:Math.ceil((new Date().getMonth()+1)/3),gy:new Date().getFullYear(),gq:0,cq:'',vq:'',aq:''};
+const UI={iq0:0,pe:'Pendiente',pq:'',oe:'activas',oq:'',fy:new Date().getFullYear(),fe:'',fq:'',iy:new Date().getFullYear(),iq:Math.ceil((new Date().getMonth()+1)/3),gy:new Date().getFullYear(),gq:0,cq:'',vq:'',aq:''};
 const V={};
 
 V.inicio=()=>{
@@ -672,7 +678,7 @@ function editor(o){
   const oa=P&&o.ordenId&&getO(o.ordenId),pr=!P&&o.presupuestoId&&getO(o.presupuestoId);
   setTimeout(()=>{pintaLineas();pintaFotos()},0);
   const cab=P?`<div class="hd"><div><p><a href="#presupuestos">← Presupuestos</a></p><h1>Presupuesto ${esc(o.numero)}</h1><p>${fD(o.fecha)} · ${tagP(o.estadoP)}</p></div>
-   <div class="row"><button class="btn" onclick="T.printO('PRESUPUESTO')">Imprimir / PDF</button>
+   <div class="row"><button class="btn" onclick="T.guardarSalir()">Guardar</button><button class="btn" onclick="T.printO('PRESUPUESTO')">Imprimir / PDF</button>
    ${c&&c.telefono&&o.lineas.length?`<a class="btn ok" target="_blank" rel="noopener" href="${presWA(o)}">Enviar por WhatsApp</a>`:''}
    ${o.estadoP==='Pendiente'?`<button class="btn" onclick="T.rechazarP('${o.id}')">Rechazado</button><button class="btn dark" onclick="T.aceptarP('${o.id}',false)">Aceptado: crear orden</button><button class="btn pri" onclick="T.aceptarP('${o.id}',true)">Aceptado: facturar</button>`:''}
    ${o.estadoP==='Rechazado'?`<button class="btn" onclick="T.reabrirP('${o.id}')">Volver a pendiente</button>`:''}
@@ -714,7 +720,8 @@ function editor(o){
   <div class="card"><h3><span>Fotos <span class="mut sm" style="font-weight:400;font-family:Barlow,system-ui,sans-serif">solo para el taller: no se imprimen ni se envían al cliente</span></span>
    <label class="btn sm pri">+ Añadir fotos<input type="file" accept="image/*" multiple style="display:none" onchange="T.addFotos(this.files);this.value=''"></label></h3><div id="fotos" class="fotos"></div></div>
   ${hist.length?`<div class="card"><h3>Reparaciones anteriores de este coche <a class="btn sm" href="#vehiculo-${v.id}">Historial completo</a></h3><div class="lst">${hist.map(h=>`<div><a href="#orden-${h.id}">${fD(h.fecha)} · ${esc(h.numero)}</a><span class="mut sm">${esc((h.diagnostico||h.averia||'').slice(0,90))}</span><span>${h.km?Number(h.km).toLocaleString('es-ES')+' km · ':''}${fE(calc(h.lineas).total)}</span></div>`).join('')}</div></div>`:''}
-  ${f||(P&&o.estadoP==='Aceptado')?'':`<div class="row"><button class="btn del" onclick="T.borrarOrden('${o.id}')">Borrar ${P?'presupuesto':'orden'}</button></div>`}`;
+  <div class="row" style="justify-content:space-between"><span class="row"><button class="btn dark" onclick="T.guardarSalir()">Guardar y volver</button><span class="mut sm">Los cambios se guardan solos al escribir.</span></span>
+   ${f||(P&&o.estadoP==='Aceptado')?'':`<button class="btn del" onclick="T.borrarOrden('${o.id}')">Borrar ${P?'presupuesto':'orden'}</button>`}</div>`;
 }
 
 /* ============ FOTOS ============ */
@@ -871,22 +878,47 @@ V.gastos=()=>{
   ${L.map(g=>`<tr class="clk" onclick="T.formGasto('${g.id}')"><td>${fD(g.fecha)}</td><td><b>${esc(g.proveedor)}</b></td><td>${esc(g.numero||'')}</td><td>${esc(g.concepto||'')}</td><td>${esc(g.categoria)}</td><td class="num">${fE(g.base)}</td><td class="num">${fE(g.cuota)} <span class="mut sm">${g.ivaPct}%${g.deducible===false?' no ded.':''}</span></td><td class="num"><b>${fE(g.total)}</b></td><td>${g.pagada?'':'<span class="tag t-amar">Sin pagar</span>'} <button class="ic" title="Borrar" onclick="event.stopPropagation();T.borrarGasto('${g.id}')">×</button></td></tr>`).join('')}</tbody></table></div>`:'<div class="empty"><b>Sin gastos en este periodo</b></div>'}</div>`;
 };
 
+const TNOM=['Año completo','1er trimestre','2º trimestre','3er trimestre','4º trimestre'],TMES=['enero a diciembre','enero a marzo','abril a junio','julio a septiembre','octubre a diciembre'];
+const tiposIVA=d=>[...new Set([...Object.keys(d.rep),...Object.keys(d.sop)])].sort((a,b)=>b-a);
+function tablaEmit(L,pr){if(!L.length)return '<div class="empty">Sin facturas emitidas en este periodo.</div>';
+  return `<table class="${pr?'':'stack'}"><thead><tr><th>Número</th><th>Fecha</th><th>Cliente</th><th>NIF</th><th class="num">Base</th><th class="num">IVA</th><th class="num">Total</th>${pr?'':'<th>Cobro</th>'}</tr></thead><tbody>
+  ${L.map(f=>`<tr ${pr?'':`class="clk" onclick="T.go('factura-${f.id}')"`}><td><b>${esc(f.numero)}</b>${f.tipo==='rectificativa'?' <span class="mut sm">(rectificativa)</span>':''}</td><td>${fD(f.fecha)}</td><td>${esc(f.cliente.nombre)}</td><td>${esc(f.cliente.nif||'')}</td><td class="num">${fE(f.base)}</td><td class="num">${fE(f.iva)}</td><td class="num"><b>${fE(f.total)}</b></td>${pr?'':`<td>${f.tipo==='rectificativa'?'':f.cobrada?'<span class="tag t-verde">Cobrada</span>':'<span class="tag t-rojo">Pendiente</span>'}</td>`}</tr>`).join('')}
+  <tr style="font-weight:700"><td colspan="4">Total (${L.length} facturas)</td><td class="num">${fE(sum(L,f=>f.base))}</td><td class="num">${fE(sum(L,f=>f.iva))}</td><td class="num">${fE(sum(L,f=>f.total))}</td>${pr?'':'<td></td>'}</tr></tbody></table>`}
+function tablaRecib(L,pr){if(!L.length)return '<div class="empty">Sin facturas recibidas (gastos) en este periodo.</div>';
+  return `<table class="${pr?'':'stack'}"><thead><tr><th>Fecha</th><th>Proveedor</th><th>NIF</th><th>Nº factura</th><th>Concepto</th><th class="num">Base</th><th class="num">IVA</th><th class="num">Total</th></tr></thead><tbody>
+  ${L.map(g=>`<tr ${pr?'':`class="clk" onclick="T.formGasto('${g.id}')"`}><td>${fD(g.fecha)}</td><td><b>${esc(g.proveedor)}</b></td><td>${esc(g.nifProv||'')}</td><td>${esc(g.numero||'')}</td><td>${esc(g.concepto||g.categoria||'')}</td><td class="num">${fE(g.base)}</td><td class="num">${fE(g.cuota)} <span class="mut sm">${g.ivaPct}%${g.deducible===false?' no deducible':''}</span></td><td class="num"><b>${fE(g.total)}</b></td></tr>`).join('')}
+  <tr style="font-weight:700"><td colspan="5">Total (${L.length} facturas)</td><td class="num">${fE(sum(L,g=>g.base))}</td><td class="num">${fE(sum(L,g=>g.cuota))}</td><td class="num">${fE(sum(L,g=>g.total))}</td></tr></tbody></table>`}
+function tablaTipos(d){const t=tiposIVA(d);return `<table><thead><tr><th>Tipo de IVA</th><th class="num">Base ventas</th><th class="num">IVA repercutido</th><th class="num">Base compras</th><th class="num">IVA soportado deducible</th></tr></thead><tbody>
+  ${t.length?t.map(k=>`<tr><td>${k}%</td><td class="num">${fE(d.rep[k]?.base)}</td><td class="num">${fE(d.rep[k]?.cuota)}</td><td class="num">${fE(d.sop[k]?.base)}</td><td class="num">${fE(d.sop[k]?.cuota)}</td></tr>`).join(''):'<tr><td colspan="5" class="empty">Sin movimientos</td></tr>'}
+  ${t.length?`<tr style="font-weight:700"><td>Total</td><td class="num">${fE(d.baseRep)}</td><td class="num">${fE(d.ivaRep)}</td><td class="num">${fE(d.baseSop)}</td><td class="num">${fE(d.ivaSop)}</td></tr>`:''}</tbody></table>`}
+const PLAZO=(y,q)=>['Resumen anual (modelo 390): enero de '+(y+1),'Del 1 al 20 de abril de '+y,'Del 1 al 20 de julio de '+y,'Del 1 al 20 de octubre de '+y,'Del 1 al 30 de enero de '+(y+1)][q];
 V.iva=()=>{
   const y=+UI.iy,q=+UI.iq,ys=[...new Set([new Date().getFullYear(),...DB.facturas.map(f=>+f.fecha.slice(0,4)),...DB.gastos.map(g=>+g.fecha.slice(0,4))])].sort((a,b)=>b-a);
-  const T4=[1,2,3,4].map(t=>ivaTrim(y,t)),A=ivaTrim(y,0),d=T4[q-1];
-  const tipos=d=>[...new Set([...Object.keys(d.rep),...Object.keys(d.sop)])].sort((a,b)=>b-a);
-  return `<div class="hd"><div><h1>IVA y libros</h1><p>Resumen trimestral (modelo 303) y libros de facturas para pasar a tu gestor.</p></div>
+  const P=[0,1,2,3,4].map(t=>ivaTrim(y,t)),d=P[q],res=d.res;
+  return `<div class="hd"><div><h1>IVA y libros</h1><p>Elige un trimestre para ver su resumen de IVA y todas sus facturas. Es lo que necesita tu gestor para el modelo 303.</p></div>
    <select style="max-width:120px" onchange="T.ui('iy',this.value)">${ys.map(x=>`<option ${y===x?'selected':''}>${x}</option>`).join('')}</select></div>
-  <div class="card"><h3>Resumen ${y} por trimestres</h3><div class="scroll"><table><thead><tr><th>Trimestre</th><th class="num">Ventas (base)</th><th class="num">IVA repercutido</th><th class="num">Compras (base)</th><th class="num">IVA soportado</th><th class="num">Resultado</th><th>Plazo de presentación</th></tr></thead><tbody>
-   ${T4.map((t,i)=>`<tr class="clk" onclick="T.ui('iq',${i+1})" style="${q===i+1?'background:var(--acc2)':''}"><td><b>${i+1}T</b></td><td class="num">${fE(t.baseRep)}</td><td class="num">${fE(t.ivaRep)}</td><td class="num">${fE(t.baseSop)}</td><td class="num">${fE(t.ivaSop)}</td><td class="num"><b style="color:${t.res>0?'var(--acc)':'var(--ok)'}">${fE(t.res)}</b> <span class="mut sm">${t.res>0?'a pagar':t.res<0?'a compensar':''}</span></td><td class="sm">${['1–20 abril','1–20 julio','1–20 octubre','1–30 enero '+(y+1)][i]}</td></tr>`).join('')}
-   <tr style="font-weight:700"><td>Año</td><td class="num">${fE(A.baseRep)}</td><td class="num">${fE(A.ivaRep)}</td><td class="num">${fE(A.baseSop)}</td><td class="num">${fE(A.ivaSop)}</td><td class="num">${fE(A.res)}</td><td></td></tr></tbody></table></div>
-   <p class="mut sm">Cálculo orientativo con las facturas emitidas y los gastos apuntados. La declaración la debe revisar y presentar tu gestor o asesor.</p></div>
-  <div class="card"><h3>${q}º trimestre ${y} · desglose por tipo de IVA <span class="row"><button class="btn sm" onclick="T.csvE(${y},${q})">Libro emitidas (Excel/CSV)</button><button class="btn sm" onclick="T.csvR(${y},${q})">Libro recibidas (Excel/CSV)</button></span></h3>
-   <div class="scroll"><table><thead><tr><th>Tipo</th><th class="num">Base ventas</th><th class="num">IVA devengado</th><th class="num">Base compras</th><th class="num">IVA deducible</th></tr></thead><tbody>
-   ${tipos(d).length?tipos(d).map(t=>`<tr><td>${t}%</td><td class="num">${fE(d.rep[t]?.base)}</td><td class="num">${fE(d.rep[t]?.cuota)}</td><td class="num">${fE(d.sop[t]?.base)}</td><td class="num">${fE(d.sop[t]?.cuota)}</td></tr>`).join(''):'<tr><td colspan="5" class="empty">Sin movimientos en este trimestre</td></tr>'}</tbody></table></div>
-   <div class="grid g3" style="margin-top:14px"><div class="kpi"><span>IVA devengado</span><b>${fE(d.ivaRep)}</b></div><div class="kpi"><span>IVA deducible</span><b>${fE(d.ivaSop)}</b></div><div class="kpi acc"><span>Resultado ${q}T</span><b>${fE(d.res)}</b></div></div></div>
-  <div class="card"><h3>Facturas emitidas ${q}T</h3><div class="scroll">${tablaFacturas(d.fs)}</div></div>`;
+  <div class="tri">${[1,2,3,4,0].map(t=>{const x=P[t],vacio=!x.fs.length&&!x.gs.length;return `<button type="button" class="${q===t?'on':''}" onclick="T.ui('iq',${t})">
+   <span>${TNOM[t]}</span><small>${TMES[t]}</small><b>${vacio?'—':fE(x.res)}</b><small>${vacio?'Sin movimientos':(x.res>0?'A pagar':x.res<0?'A compensar':'Resultado 0')+' · '+x.fs.length+' fact. · '+x.gs.length+' gastos'}</small></button>`}).join('')}</div>
+  <div class="card"><h3><span>${TNOM[q]} ${y} <span class="mut sm" style="font-weight:400;font-family:Barlow,system-ui,sans-serif">${TMES[q]}</span></span>
+   <span class="row"><button class="btn sm dark" onclick="T.printIVA(${y},${q})">Imprimir resumen para el gestor</button><button class="btn sm" onclick="T.csvE(${y},${q})">Libro emitidas (Excel)</button><button class="btn sm" onclick="T.csvR(${y},${q})">Libro recibidas (Excel)</button></span></h3>
+   <div class="grid g4" style="margin-bottom:16px"><div class="kpi"><span>Ventas (base imponible)</span><b>${fE(d.baseRep)}</b><small>${d.fs.length} facturas emitidas</small></div>
+    <div class="kpi"><span>IVA repercutido (cobrado)</span><b>${fE(d.ivaRep)}</b></div>
+    <div class="kpi"><span>IVA soportado (pagado)</span><b>${fE(d.ivaSop)}</b><small>${d.gs.length} facturas recibidas</small></div>
+    <div class="kpi acc"><span>${res>0?'IVA a pagar':res<0?'IVA a compensar':'Resultado'}</span><b>${fE(Math.abs(res))}</b><small>${esc(PLAZO(y,q))}</small></div></div>
+   <div class="scroll">${tablaTipos(d)}</div></div>
+  <div class="card"><h3>Facturas emitidas · ${TNOM[q].toLowerCase()}</h3><div class="scroll">${tablaEmit(d.fs)}</div></div>
+  <div class="card"><h3>Facturas recibidas (gastos) · ${TNOM[q].toLowerCase()} <a class="btn sm" href="#gastos">Ir a gastos</a></h3><div class="scroll">${tablaRecib(d.gs)}</div></div>
+  <p class="mut sm">Cálculo orientativo con las facturas emitidas y los gastos apuntados en el programa. La declaración la debe revisar y presentar tu gestor o asesor.</p>`;
 };
+function docIVA(y,q){const d=ivaTrim(y,q),c=DB.config;
+  return `<div class="doc"><div class="dh"><div><h1>${esc(c.nombre)}</h1><div>${esc([c.nif&&'NIF: '+c.nif,c.direccion,[c.cp,c.poblacion].filter(Boolean).join(' ')].filter(Boolean).join(' · '))}</div></div>
+   <div style="text-align:right;flex:none"><h2 style="font-size:19px">Resumen de IVA</h2><div style="font-size:16px;font-weight:700">${TNOM[q]} ${y}</div><div>${TMES[q]}</div></div></div>
+   ${tablaTipos(d)}
+   <div class="tot" style="margin:12px 0 20px auto"><div><span>IVA repercutido</span><span>${fE(d.ivaRep)}</span></div><div><span>IVA soportado deducible</span><span>${fE(d.ivaSop)}</span></div>
+    <div class="big"><span>${d.res>=0?'A pagar':'A compensar'}</span><span>${fE(Math.abs(d.res))}</span></div></div>
+   <h2 style="font-size:16px;margin:16px 0 6px">Facturas emitidas</h2>${tablaEmit(d.fs,1)}
+   <h2 style="font-size:16px;margin:20px 0 6px">Facturas recibidas (gastos)</h2>${tablaRecib(d.gs,1)}
+   <div class="pie">Documento orientativo generado el ${fD(hoy())} con el programa de gestión del taller. ${esc(PLAZO(y,q))}.</div></div>`}
 
 V.inventario=()=>{
   const q=UI.aq.toLowerCase().trim();let L=[...DB.articulos].sort((a,b)=>a.descripcion.localeCompare(b.descripcion));
@@ -1042,6 +1074,7 @@ function quitarLogo(){confirmar('¿Quitar el logo?',()=>{delete DB.config.logo;s
 /* ============ ARRANQUE ============ */
 window.T={go,ui,updO,updL,delL,addL,addArt,setVehOrden,facturarOrden,borrarOrden,nuevaOrden,formCliente,formVehiculo,formArticulo,formGasto,formCita,cobrar,descobrar,rectificar,
   printO:t=>{if(ORD)imprimir(docOrden(ORD,t))},printF:id=>{const f=getF(id);imprimir(docHTML(f.tipo==='rectificativa'?'RECT':'FACTURA',f))},
+  printIVA:(y,q)=>imprimir(docIVA(y,q)),guardarSalir:()=>{save();toast('Guardado');go(esPres(ORD)?'presupuestos':'ordenes')},
   csvE:csvEmitidas,csvR:csvRecibidas,exportar,importar,ejemplo,borrarTodo,borrarVeh,borrarCli,borrarGasto,borrarArt,borrarCita,citaOrden,subirLogo,quitarLogo,
   nuevoPresupuesto,aceptarP,rechazarP,reabrirP,addFotos,verFoto,
   elegirCopias,activarCopias,copiaAhora,quitarCopias,restaurarCarpeta,resolverConflicto,vincularPrograma,buscarActualizacion:()=>buscarActualizacion(false),ofrecerInstalar,actualizarDesdeArchivo,volverAnterior,guardarURL,
