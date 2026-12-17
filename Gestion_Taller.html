@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Gestión de Taller</title>
 <meta name="app-id" content="gestion-taller">
-<meta name="app-version" content="1.5.0">
+<meta name="app-version" content="1.5.1">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
 <style>
@@ -1180,7 +1180,7 @@ function confirmarCompra(id){
     L.forEach(l=>{const neto=r2(num(l.coste)*(1-num(l.dto)/100));let a=artPorRef(l.ref,l.desc);
       const tarifa=r2(num(l.coste)),pvp=pvpDe(neto,tarifa);
       if(!a){a={id:uid(),ref:l.ref,descripcion:l.desc,marca:l.marca,proveedor:c.proveedor,ubicacion:'',stock:0,stockMin:0,coste:neto,tarifa,pvp,iva:21};DB.articulos.push(a);l.nuevo=true}
-      else{a.coste=neto;if(tarifa>0)a.tarifa=tarifa;if(DB.config.pvpModo!=='margen'&&tarifa>0)a.pvp=tarifa;if(!a.marca&&l.marca)a.marca=l.marca;if(!a.proveedor)a.proveedor=c.proveedor}
+      else{l.prev={coste:a.coste,tarifa:a.tarifa,pvp:a.pvp};a.coste=neto;if(tarifa>0)a.tarifa=tarifa;if(DB.config.pvpModo!=='margen'&&tarifa>0)a.pvp=tarifa;if(!a.marca&&l.marca)a.marca=l.marca;if(!a.proveedor)a.proveedor=c.proveedor}
       a.stock=r2(num(a.stock)+num(l.cant));l.articuloId=a.id});
     c.estado='confirmada';c.gastoId=g.id;c.confirmada=hoy();save();await moverArchivo(c,'procesadas');toast('Compra confirmada: stock y gastos actualizados');go('compras');
   },'Confirmar compra');
@@ -1191,7 +1191,28 @@ async function releerC(id){const c=getCompra(id);if(COMP.trabajando)return toast
   try{const t=await extraerTexto(f,m=>{COMP.msg=`${c.archivo}: ${m}`;const e=$('#compMsg');if(e)e.textContent=COMP.msg}),r=interpretar(t.lineas);Object.assign(c,r,{metodo:t.metodo,texto:t.lineas.join('\n'),leida:new Date().toISOString()});save();toast('Factura leída de nuevo')}
   catch(e){toast('No se pudo leer: '+((e&&e.message)||e),1)}COMP.trabajando=false;COMP.msg='';render()}
 function descartarCompra(id){confirmar('¿Descartar esta factura? No se apuntará nada. El archivo se moverá a la subcarpeta "descartadas".',async()=>{const c=getCompra(id);c.estado='descartada';save();await moverArchivo(c,'descartadas');go('compras')},'Descartar')}
-function borrarCompra(id){confirmar('¿Quitar esta lectura de la lista? (El gasto y el stock ya apuntados no se tocan.)',()=>{DB.compras=DB.compras.filter(c=>c.id!==id);save();go('compras')},'Quitar')}
+function borrarCompra(id){const c=getCompra(id);if(c&&c.estado==='confirmada')return anularCompra(id,'borrar');
+  confirmar('¿Quitar esta factura de la lista?',()=>{DB.compras=DB.compras.filter(x=>x.id!==id);save();try{IDB.db&&IDB.del('doc_'+id,'fotos')}catch(e){}go('compras')},'Quitar')}
+function revertirCompra(c){
+  let n=0,borr=0;const ids=new Set();
+  [...c.lineas].reverse().forEach(l=>{const a=l.articuloId&&getA(l.articuloId);if(!a)return;a.stock=r2(num(a.stock)-num(l.cant));n++;ids.add(a.id);
+    if(l.prev){a.coste=l.prev.coste;a.tarifa=l.prev.tarifa;a.pvp=l.prev.pvp}});
+  c.lineas.forEach(l=>{if(!l.nuevo||!l.articuloId)return;const a=getA(l.articuloId);if(!a)return;
+    const usado=DB.ordenes.some(o=>(o.lineas||[]).some(x=>x.articuloId===a.id))||DB.compras.some(o=>o!==c&&o.estado==='confirmada'&&o.lineas.some(x=>x.articuloId===a.id));
+    if(!usado&&Math.abs(num(a.stock))<0.001){DB.articulos=DB.articulos.filter(x=>x.id!==a.id);borr++}});
+  if(c.gastoId)DB.gastos=DB.gastos.filter(g=>g.id!==c.gastoId);
+  c.lineas.forEach(l=>{delete l.articuloId;delete l.nuevo;delete l.prev});c.gastoId=null;c.confirmada=null;
+  return {n,borr};
+}
+function anularCompra(id,modo){const c=getCompra(id);if(!c||c.estado!=='confirmada')return;
+  const piezas=c.lineas.filter(l=>l.articuloId&&getA(l.articuloId)),neg=piezas.filter(l=>num(getA(l.articuloId).stock)-num(l.cant)<-0.001);
+  const g=c.gastoId&&DB.gastos.find(x=>x.id===c.gastoId);
+  confirmar(`${modo==='borrar'?'Se <b>borrará</b> la factura de compra':'La factura de compra volverá a <b>pendiente de revisar</b> para que la corrijas y la confirmes de nuevo'} <b>${esc(c.numero||'')}</b> de ${esc(c.proveedor.replace(/\.$/,''))}.<br><br>
+    Además:<br>· Se <b>restarán del stock</b> las piezas que sumó (${piezas.length} líneas).<br>· Se borrará el gasto de <b>${fE(g?g.total:c.total)}</b> de Gastos y del IVA.<br>· Los recambios que se dieron de alta con esta factura y no se han usado se quitarán del inventario, y los que ya existían recuperan su coste y precio anteriores.
+    ${neg.length?`<br><br><b style="color:var(--acc)">Ojo:</b> ${neg.length} recambio${neg.length>1?'s':''} quedará${neg.length>1?'n':''} con stock negativo porque ya se ha${neg.length>1?'n':''} usado en alguna orden: ${neg.map(l=>esc(l.ref||l.desc)).join(', ')}.`:''}`,
+  ()=>{const r=revertirCompra(c);
+    if(modo==='borrar'){DB.compras=DB.compras.filter(x=>x.id!==id);try{IDB.db&&IDB.del('doc_'+id,'fotos')}catch(e){}save();toast(`Compra borrada: stock corregido en ${r.n} líneas${r.borr?', '+r.borr+' recambios quitados':''}`);go('compras')}
+    else{c.estado='pendiente';save();toast('Compra deshecha: corrígela y vuelve a confirmarla');render()}},modo==='borrar'?'Borrar compra':'Deshacer y corregir')}
 /* Vistas */
 V.compras=()=>{
   const P=DB.compras.filter(c=>c.estado==='pendiente').sort((a,b)=>(b.leida||'').localeCompare(a.leida||'')),
@@ -1222,7 +1243,7 @@ V.compra=id=>{
     box.innerHTML=/pdf$/i.test(c.archivo)||b.type==='application/pdf'?`<iframe src="${u}" title="Factura" style="width:100%;height:640px;border:0;border-radius:8px;background:#fff"></iframe>`:`<img src="${u}" alt="Factura" style="width:100%;border-radius:8px">`},0);
   return `<div class="hd"><div><p><a href="#compras">← Compras</a></p><h1>${esc(c.proveedor||'Factura de proveedor')}</h1><p>${esc(c.archivo)} · ${c.metodo==='escaneada'?'leída de imagen escaneada':'leída del texto del PDF'}</p></div>
    <div class="row">${ed?`<button class="btn" onclick="T.releerC('${c.id}')">Volver a leer</button><button class="btn" onclick="T.descartarCompra('${c.id}')">Descartar</button><button class="btn pri" onclick="T.confirmarCompra('${c.id}')">Confirmar compra</button>`
-     :`${c.estado==='confirmada'?`<span class="tag t-verde" style="padding:8px 12px">Confirmada el ${fD(c.confirmada)}</span>`:'<span class="tag t-gris" style="padding:8px 12px">Descartada</span>'}<button class="btn del" onclick="T.borrarCompra('${c.id}')">Quitar de la lista</button>`}</div></div>
+     :`${c.estado==='confirmada'?`<span class="tag t-verde" style="padding:8px 12px">Confirmada el ${fD(c.confirmada)}</span>`:'<span class="tag t-gris" style="padding:8px 12px">Descartada</span>'}${c.estado==='confirmada'?`<button class="btn" onclick="T.anularCompra('${c.id}','corregir')">Deshacer y corregir</button><button class="btn del" onclick="T.anularCompra('${c.id}','borrar')">Borrar compra</button>`:`<button class="btn del" onclick="T.borrarCompra('${c.id}')">Quitar de la lista</button>`}`}</div></div>
   ${ed&&c.avisos&&c.avisos.length?`<div class="alert w"><div>${c.avisos.map(esc).join('<br>')}</div></div>`:''}
   ${ed?'<div class="alert i"><div>Comprueba los datos con el documento de la derecha y corrige lo que haga falta antes de confirmar. Los cambios se guardan solos.</div></div>':''}
   <div class="grid g2">
@@ -1290,7 +1311,8 @@ function borrarVeh(id){const n=DB.ordenes.filter(o=>o.vehiculoId===id).length;if
   confirmar('¿Borrar este vehículo?',()=>{DB.vehiculos=DB.vehiculos.filter(v=>v.id!==id);save();go('vehiculos')},'Borrar')}
 function borrarCli(id){if(DB.facturas.some(f=>f.clienteId===id)||DB.ordenes.some(o=>o.clienteId===id))return toast('No se puede borrar: el cliente tiene órdenes o facturas',1);
   confirmar('¿Borrar este cliente? Sus vehículos quedarán sin propietario.',()=>{DB.clientes=DB.clientes.filter(c=>c.id!==id);DB.vehiculos.forEach(v=>{if(v.clienteId===id)v.clienteId=''});save();go('clientes')},'Borrar')}
-function borrarGasto(id){confirmar('¿Borrar este gasto?',()=>{DB.gastos=DB.gastos.filter(g=>g.id!==id);save();render()},'Borrar')}
+function borrarGasto(id){const g=DB.gastos.find(x=>x.id===id),c=g&&g.compraId&&getCompra(g.compraId);if(c&&c.estado==='confirmada')return anularCompra(c.id,'borrar');
+  confirmar('¿Borrar este gasto?',()=>{DB.gastos=DB.gastos.filter(g=>g.id!==id);save();render()},'Borrar')}
 function borrarArt(id){confirmar('¿Borrar este recambio del inventario?',()=>{DB.articulos=DB.articulos.filter(a=>a.id!==id);save();render()},'Borrar')}
 function borrarCita(id){confirmar('¿Borrar esta cita?',()=>{DB.citas=DB.citas.filter(c=>c.id!==id);save();render()},'Borrar')}
 function citaOrden(id){const c=DB.citas.find(x=>x.id===id),v=vehByMat(c.matricula);c.estado='Realizada';save();nuevaOrden({vehiculoId:v?v.id:'',averia:c.motivo||''})}
@@ -1342,7 +1364,7 @@ window.T={go,ui,updO,updL,delL,addL,addArt,setVehOrden,facturarOrden,borrarOrden
   printO:t=>{if(ORD)imprimir(docOrden(ORD,t))},printF:id=>{const f=getF(id);imprimir(docHTML(f.tipo==='rectificativa'?'RECT':'FACTURA',f))},
   printIVA:(y,q)=>imprimir(docIVA(y,q)),guardarSalir:()=>{save();toast('Guardado');go(esPres(ORD)?'presupuestos':'ordenes')},
   csvE:csvEmitidas,csvR:csvRecibidas,exportar,importar,ejemplo,borrarTodo,borrarVeh,borrarCli,borrarGasto,borrarArt,borrarCita,citaOrden,subirLogo,quitarLogo,
-  releerC,cuadrarC:id=>{const c=getCompra(id),d=r2(num(c.base)-sum(c.lineas,l=>impCL(l)));c.lineas.push({ref:'',desc:d<0?'Descuento / ajuste':'Portes, tasas u otros conceptos',marca:'',cant:1,coste:d,dto:0,stock:false});save();render()},
+  anularCompra,releerC,cuadrarC:id=>{const c=getCompra(id),d=r2(num(c.base)-sum(c.lineas,l=>impCL(l)));c.lineas.push({ref:'',desc:d<0?'Descuento / ajuste':'Portes, tasas u otros conceptos',marca:'',cant:1,coste:d,dto:0,stock:false});save();render()},
   setDtoG:(v,t)=>{if(!ORD||lock())return;const d=ORD.dtoG||{tipo:'%',valor:0};if(v!==null)d.valor=Math.max(0,num(v));if(t)d.tipo=t;
     if(d.tipo==='%'&&d.valor>100){d.valor=100;toast('El descuento no puede pasar del 100 %',1)}
     const k0=calc(ORD.lineas,null);if(d.tipo==='€'&&d.valor>Math.abs(k0.total)){d.valor=Math.abs(k0.total);toast('El descuento no puede ser mayor que el total',1)}
