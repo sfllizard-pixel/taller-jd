@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Gestión de Taller</title>
 <meta name="app-id" content="gestion-taller">
-<meta name="app-version" content="1.4.2">
+<meta name="app-version" content="1.4.3">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
 <style>
@@ -992,6 +992,7 @@ V.ajustes=()=>{
 const LIBS=Object.assign({pdf:'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',pdfw:'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js',
   tess:'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js',tessOpts:{}},window.__LIBS||{});
 const COMP={trabajando:false,msg:''};
+const impCL=l=>r2(num(l.cant)*num(l.coste)*(1-num(l.dto)/100));
 const getCompra=id=>DB.compras.find(c=>c.id===id);
 function cargarScript(src){return new Promise((res,rej)=>{if(document.querySelector(`script[data-src="${src}"]`))return res();const s=document.createElement('script');s.src=src;s.dataset.src=src;
   s.onload=res;s.onerror=()=>{s.remove();rej(new Error('No se pudo descargar el lector (¿hay conexión a internet?)'))};document.head.appendChild(s)})}
@@ -1000,7 +1001,7 @@ async function textoPDF(buf){
   const L=window.pdfjsLib;L.GlobalWorkerOptions.workerSrc=LIBS.pdfw;
   const pdf=await L.getDocument({data:buf}).promise,lineas=[],imgs=[];
   for(let n=1;n<=pdf.numPages;n++){
-    const pg=await pdf.getPage(n),tc=await pg.getTextContent(),its=tc.items.filter(i=>i.str&&i.str.trim()).map(i=>({x:i.transform[4],y:i.transform[5],s:i.str,w:i.width})).sort((a,b)=>b.y-a.y||a.x-b.x);
+    const pg=await pdf.getPage(n),tc=await pg.getTextContent(),its=tc.items.filter(i=>i.str&&i.str.trim()&&Math.abs(i.transform[1])<0.01&&Math.abs(i.transform[2])<0.01).map(i=>({x:i.transform[4],y:i.transform[5],s:i.str,w:i.width})).sort((a,b)=>b.y-a.y||a.x-b.x);
     const filas=[];its.forEach(it=>{const f=filas.find(f=>Math.abs(f.y-it.y)<3);if(f)f.it.push(it);else filas.push({y:it.y,it:[it]})});
     filas.sort((a,b)=>b.y-a.y).forEach(f=>{let t='',fin=null;f.it.sort((a,b)=>a.x-b.x).forEach(it=>{if(fin!==null){const g=it.x-fin;t+=g>12?'    ':g>1.5?' ':''}t+=it.s;fin=it.x+it.w});lineas.push(t)});
     if(its.length<15){const vp=pg.getViewport({scale:2.5}),cv=document.createElement('canvas');cv.width=vp.width;cv.height=vp.height;await pg.render({canvasContext:cv.getContext('2d'),viewport:vp}).promise;imgs.push(cv)}
@@ -1026,7 +1027,8 @@ async function extraerTexto(file,prog){
   throw new Error('formato no compatible (usa PDF, JPG o PNG)');
 }
 /* Interpretación del texto */
-const PROVS=[{re:/ENRIC/i,nombre:'Autorecanvis Enric, S.L.',nif:'B43425115'}];
+const PROVS=[{re:/ENRIC/i,nombre:'Autorecanvis Enric, S.L.',nif:'B43425115',num:/\b(FCR\s*\d+-\d{6,})\b/,
+  marcas:{NGK:'NGK',KYB:'KYB',HELLA:'HELLA',WOLF:'WOLF',NAPA:'NAPA',CNT:'CONTITECH',METAL:'METALCAUCHO',BORG:'BORG & BECK',TALO:'TALOSA',ERA:'ERA',VKDS:'SKF',VKBA:'SKF',VKMA:'SKF',VKPC:'SKF',FARE:'FARE',TRICLO:'TRICLO',MECEL:'MECAFILTER',NURAL:'PATTEX',BOSCH:'BOSCH',MANN:'MANN',MAHLE:'MAHLE',VALEO:'VALEO',GATES:'GATES',FEBI:'FEBI',TRW:'TRW',BREMBO:'BREMBO',LUK:'LUK',SACHS:'SACHS',DAYCO:'DAYCO',MONROE:'MONROE',CASTROL:'CASTROL',REPSOL:'REPSOL',MOTUL:'MOTUL',VARTA:'VARTA',EXIDE:'EXIDE',PHILIPS:'PHILIPS',OSRAM:'OSRAM',DENSO:'DENSO',CHAMPION:'CHAMPION',DELPHI:'DELPHI',INA:'INA',SKF:'SKF',FAG:'FAG',SNR:'SNR',DOLZ:'DOLZ',AISIN:'AISIN',CORTECO:'CORTECO',ELRING:'ELRING'}}];
 const MARCAS='BOSCH MAHLE MANN CASTROL REPSOL MOTUL VALEO BREMBO FEBI SKF GATES CONTINENTAL NGK DENSO LUK SACHS TRW ATE FERODO TEXTAR PURFLUX KNECHT HELLA PHILIPS OSRAM VARTA EXIDE MONROE KYB DAYCO INA ELRING CORTECO ELF SHELL DELPHI MARELLI PIERBURG HENGST FILTRON UFI CHAMPION METELLI JAPANPARTS BLUEPRINT LEMFORDER MEYLE SWAG VEMO VAICO TOPRAN MOOG SNR FAG DOLZ AISIN NISSENS NRF BERU MINTEX JURID BREMSI RYMEC VICTOR REINZ PAYEN WALKER BOSAL KLARIUS ERA FACET HITACHI MAGNETI WAHLER CHAMPION VALVOLINE CEPSA PETRONAS LIQUI MOLY'.split(' ');
 const RX_IMP=/-?\d{1,3}(?:\.\d{3})+,\d{2}(?!\d)|-?\d+[,.]\d{2}(?!\d)/g;
 const aNum=t=>{t=String(t).replace(/[€%\s]/g,'');if(/^-?\d+\.\d{1,2}$/.test(t))return parseFloat(t);return parseFloat(t.replace(/\./g,'').replace(',','.'))||0};
@@ -1035,16 +1037,18 @@ function interpretar(lineas){
   const r={proveedor:'',nifProv:'',numero:'',fecha:'',base:0,ivaPct:21,cuota:0,total:0,lineas:[],avisos:[]};
   const miNif=normMat(DB.config.nif),miNom=(DB.config.nombre||'').toUpperCase();
   const pv=PROVS.find(p=>p.re.test(todo));
-  if(pv){r.proveedor=pv.nombre;r.nifProv=pv.nif}
+  if(pv){r.proveedor=pv.nombre;r.nifProv=pv.nif;const mn=pv.num&&todo.match(pv.num);if(mn)r.numero=mn[1].replace(/\s+/,' ')}
   else{const nifs=[...todo.toUpperCase().matchAll(/\b([ABCDEFGHJNPQRSUVW])[- .]?(\d{7})[- .]?([0-9A-J])\b/g)].map(m=>m[1]+m[2]+m[3]).filter(n=>n!==miNif);r.nifProv=nifs[0]||'';
     const l=T.find(l=>/\b(S\.?L\.?U?|S\.?A\.?U?|S\.?C\.?P\.?|S\.?COOP)\b/i.test(l)&&!(miNom&&l.toUpperCase().includes(miNom)));r.proveedor=(l||'').split(/\s{3,}/)[0].trim().slice(0,80)}
-  for(const l of T){const m=l.match(/(?:n[º°o]\.?\s*(?:de\s*)?(?:factura|fra\.?)|factura\s*n[º°o]?\.?|fra\.?\s*n[º°o]?\.?|n[º°o]\s*documento)\s*[:#.]?\s*([A-Z0-9][A-Z0-9\-\/.]{2,})/i);
+  if(!r.numero)for(const l of T){const m=l.match(/(?:n[º°o]\.?\s*(?:de\s*)?(?:factura|fra\.?)|factura\s*n[º°o]?\.?|fra\.?\s*n[º°o]?\.?|n[º°o]\s*documento)\s*[:#.]?\s*([A-Z0-9][A-Z0-9\-\/.]{2,})/i);
     if(m&&/\d/.test(m[1])){r.numero=m[1].replace(/\.$/,'');break}}
   if(!r.numero)for(let i=0;i<T.length-1;i++){if(/factura|n[º°o]\s*doc/i.test(T[i])&&!/\d{3,}/.test(T[i])){const cols=T[i].split(/\s{3,}/),j=cols.findIndex(x=>/factura|n[º°o]/i.test(x)),vals=T[i+1].trim().split(/\s{3,}/);
     const v=(vals[j]!==undefined?vals[j]:vals[0]||'').trim().split(/\s+/)[0];if(v&&/\d/.test(v)&&/^[A-Z0-9][A-Z0-9\-\/.]{2,}$/i.test(v)&&!/^\d{1,2}[\/.\-]\d{1,2}[\/.\-]\d{2,4}$/.test(v)){r.numero=v;break}}}
   if(!r.numero)for(const l of T){const m=l.match(/factura\s*[:#]\s*([A-Z0-9][A-Z0-9\-\/.]{2,})/i);if(m&&/\d/.test(m[1])){r.numero=m[1].replace(/\.$/,'');break}}
-  const fm=todo.match(/fecha[^\n\d]{0,25}(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})/i)||todo.match(/\b(\d{1,2})[\/\-.](\d{1,2})[\/\-.](20\d{2})\b/);
-  if(fm){let y=+fm[3];if(y<100)y+=2000;const mo=+fm[2],d=+fm[1];if(mo>=1&&mo<=12&&d>=1&&d<=31)r.fecha=`${y}-${pad(mo)}-${pad(d)}`}
+  const RXF=/(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4}|\d{2})(?!\d)/;let fm=null;
+  for(let i=0;i<T.length&&!fm;i++){const mm=T[i].match(/\b(fecha|data)\b/i);if(mm){fm=T[i].slice(mm.index).match(RXF)||(T[i+1]||'').match(RXF)}}
+  if(!fm)fm=todo.match(/fecha[^\n\d]{0,25}(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})/i)||todo.match(/\b(\d{1,2})[\/\-.](\d{1,2})[\/\-.](20\d{2})\b/);
+  if(fm&&!r.fecha){let y=+fm[3];if(y<100)y+=2000;const mo=+fm[2],d=+fm[1];if(mo>=1&&mo<=12&&d>=1&&d<=31)r.fecha=`${y}-${pad(mo)}-${pad(d)}`}
   const imps=l=>(l.match(RX_IMP)||[]).map(aNum);
   const busca=re=>{for(const l of T)if(re.test(l)){const v=imps(l);if(v.length)return v[v.length-1]}return 0};
   r.total=busca(/total\s*(factura|fra|a\s*pagar|documento)|importe\s*total|total\s*€|^\s*total\s*[:\d€]/i)||busca(/\btotal\b/i);
@@ -1066,9 +1070,9 @@ function interpretar(lineas){
   const excl=/^\s*(total|base|subtotal|suma|i\.?v\.?a|cuota|neto)\b|total\s*(factura|fra|a pagar|bruto|neto|l[ií]neas)|importe\s*bruto|base\s*imp|forma\s*de\s*pago|vencim|tel[eé]?f|registro\s*mercantil|c\.?i\.?f|n\.?i\.?f|p[aá]gina|^\s*fecha|cliente\s*:|factura\s*n|^\s*ref/i;
   const EXTRA=/portes|env[ií]o|transporte|eco-?\s*tasa|sigaus|sigrauto|residuo|\btasa|\bcasco|recargo|embalaje|fianza/i;
   const DTOPIE=/(dto\.?|descuento)\s*(pronto\s*pago|p\.?\s*p\.?\b|comercial|general|pie|factura|adicional)/i;
-  const UNID=/\s(?:UN|UDS?|UNI|UNID|U|PZ|PZA|LTS?|L|KG|MTS?|M|JGO?|JG)\.?(?=\s+-?\d)/gi;
+  const UNID=/\s(?:UN|UDS?|UNI|UNID|PZ|PZA|JGO?)\.?(?=\s+-?\d)/gi;
   const conLetras=x=>/[A-Za-zÁÉÍÓÚÑáéíóúñ]{3,}/.test(x||'');
-  const esRef=t=>/\d/.test(t)&&/^[A-Z0-9][A-Z0-9\-\/.]{2,}$/i.test(t)&&!/^\d{1,2}[\/.]\d/.test(t);
+  const esRef=t=>/\d/.test(t)&&/^[A-Z0-9][A-Z0-9\-\/.+]{2,}$/i.test(t)&&!/^\d{1,2}[\/.]\d/.test(t);
   const sinNum=x=>x&&conLetras(x)&&!(x.match(RX_IMP)||[]).length&&!excl.test(x)&&!EXTRA.test(x);
   const usada=new Set();
   T.forEach((l0,idx)=>{
@@ -1077,11 +1081,12 @@ function interpretar(lineas){
     if(DTOPIE.test(l)){const v=imps(l);if(v.length){const pm=l.match(/(\d{1,2}(?:[.,]\d+)?)\s*%/);
       r.lineas.push({ref:'',desc:'Descuento '+(/pronto/i.test(l)?'pronto pago':'pie de factura')+(pm?' '+pm[1].replace('.',',')+'%':''),marca:'',cant:1,coste:-Math.abs(v[v.length-1]),dto:0,stock:false})}return}
     if(excl.test(l)&&!EXTRA.test(l))return;
-    const m=l.match(/^(.*?)((?:\s+-?\d[\d.,]*%?){2,})\s*$/);
-    if(!m){if(EXTRA.test(l)){const v=imps(l);if(v.length)r.lineas.push({ref:'',desc:l.replace(RX_IMP,'').replace(/[:€]/g,'').replace(/\s+/g,' ').trim(),marca:'',cant:1,coste:v[v.length-1],dto:0,stock:false})}return}
-    const nt=m[2].trim().split(/\s+/),ult=nt[nt.length-1];if(!/[.,]\d{2,4}$/.test(ult))return;
-    const vals=nt.map(aNum),imp=vals[vals.length-1];if(!(imp>0))return;
-    let izq=m[1].trim();const w0=izq.split(/\s+/)[0],resto=esRef(w0)?izq.slice(w0.length).trim():izq;
+    let nt=null,izq='';const C=l.split(/\s{3,}/).map(x=>x.trim()).filter(Boolean);
+    if(C.length>=3){let q=C.length;while(q>0&&/^-?\d[\d.,]*%?$/.test(C[q-1]))q--;if(C.length-q>=2&&q>0){nt=C.slice(q);izq=C.slice(0,q).join('    ')}}
+    if(!nt){const m=l.match(/^(.*?)((?:\s+-?\d[\d.,]*%?){2,})\s*$/);if(m){nt=m[2].trim().split(/\s+/);izq=m[1].trim()}}
+    if(!nt){if(EXTRA.test(l)){const v=imps(l);if(v.length)r.lineas.push({ref:'',desc:l.replace(RX_IMP,'').replace(/[:€]/g,'').replace(/\s+/g,' ').trim(),marca:'',cant:1,coste:v[v.length-1],dto:0,stock:false})}return}
+    const ult=nt[nt.length-1];if(!/[.,]\d{2,4}$/.test(ult))return;
+    const vals0=nt.map(aNum),imp0=vals0[vals0.length-1];if(!imp0)return;const neg=imp0<0,vals=vals0.map(Math.abs),imp=Math.abs(imp0);const w0=izq.split(/\s+/)[0],resto=esRef(w0)?izq.slice(w0.length).trim():izq;
     if(!conLetras(resto)){
       if(!esRef(w0)){if(EXTRA.test(l))r.lineas.push({ref:'',desc:izq,marca:'',cant:1,coste:imp,dto:0,stock:false});return}
       if(sinNum(T[idx+1])){izq=w0+'    '+T[idx+1].trim();usada.add(idx+1)}else if(sinNum(T[idx-1])){izq=w0+'    '+T[idx-1].trim()}else izq=w0+'    (sin descripción)';
@@ -1093,14 +1098,16 @@ function interpretar(lineas){
       for(const [d1,d2] of cand){const f=(1-d1/100)*(1-d2/100);if(Math.abs(q*p*f-imp)<=tol){cant=q;dto=Math.round((1-f)*10000)/100;ok=true;
         precio=Math.abs(r2(q*p*f)-imp)<0.005?p:Math.round(imp/(q*f)*10000)/10000;break}}}
     if(!ok&&prev.length){precio=prev[prev.length-1];cant=precio?r2(imp/precio):1;if(!(cant>0&&cant<10000&&Math.abs(cant-Math.round(cant))<0.01)){cant=1;precio=imp}else cant=Math.round(cant)}
+    if(neg)cant=-cant;
     let cols=izq.split(/\s{3,}/).map(x=>x.trim()).filter(Boolean),ref='',marca='',desc='';
     const refCol=t=>/\d/.test(t)&&t.length<=22&&!/[a-záéíóúñ]{4,}/.test(t);
     if(cols.length>1){if(refCol(cols[0]))ref=cols.shift();if(cols.length>1&&(MARCAS.includes(cols[cols.length-1].toUpperCase())||/^[A-Z][A-Z\- ]{2,}$/.test(cols[cols.length-1])))marca=cols.pop();desc=cols.join(' ')}
     else{const w=izq.split(/\s+/);if(w.length>1&&esRef(w[0]))ref=w.shift();desc=w.join(' ')}
     if(!marca){const w=desc.split(' '),im=w.findIndex((x,z)=>z>0&&MARCAS.includes(x.toUpperCase().replace(/[^A-Z]/g,'')));if(im>0){marca=w[im];w.splice(im,1);desc=w.join(' ')}}
+    if(!marca&&pv&&pv.marcas&&ref){const k=Object.keys(pv.marcas).filter(x=>ref.toUpperCase().startsWith(x)).sort((a,b)=>b.length-a.length)[0];if(k)marca=pv.marcas[k]}
     r.lineas.push({ref,desc:desc.replace(/\s+/g,' ').trim(),marca,cant,coste:precio,dto,stock:!EXTRA.test(izq)});
   });
-  const sl=sum(r.lineas,l=>num(l.cant)*num(l.coste)*(1-num(l.dto)/100));
+  const sl=sum(r.lineas,l=>impCL(l));
   if(r.lineas.length&&r.base&&Math.abs(sl-r.base)>0.02)r.avisos.push(`La suma de las líneas (${fE(sl)}) no coincide con la base imponible (${fE(r.base)}). Diferencia: ${fE(r2(r.base-sl))}. Compara con la factura: puede faltar una línea o haberse leído mal algún número.`);
   if(!r.lineas.length)r.avisos.push('No se ha encontrado ninguna línea de recambios: añádelas a mano o revisa el texto leído.');
   return r;
@@ -1188,7 +1195,7 @@ V.compras=()=>{
 V.compra=id=>{
   const c=getCompra(id);if(!c)return '<div class="empty"><b>Compra no encontrada</b></div>';
   const ed=c.estado==='pendiente',dis=ed?'':'disabled',fn=(k,t)=>`onchange="T.updC('${c.id}','${k}',this.value)" ${dis}`;
-  const sl=sum(c.lineas,l=>num(l.cant)*num(l.coste)*(1-num(l.dto)/100));
+  const sl=sum(c.lineas,l=>impCL(l));
   setTimeout(async()=>{const box=$('#docPrev');if(!box)return;let b=null;try{b=IDB.db&&await IDB.get('doc_'+c.id,'fotos')}catch(e){}
     if(!b){box.innerHTML='<div class="empty">Documento no disponible en este ordenador.</div>';return}const u=URL.createObjectURL(b);
     box.innerHTML=/pdf$/i.test(c.archivo)||b.type==='application/pdf'?`<iframe src="${u}" title="Factura" style="width:100%;height:640px;border:0;border-radius:8px;background:#fff"></iframe>`:`<img src="${u}" alt="Factura" style="width:100%;border-radius:8px">`},0);
@@ -1215,7 +1222,7 @@ V.compra=id=>{
     <td><input type="checkbox" ${l.stock?'checked':''} ${dis} onchange="T.updCL('${c.id}',${i},'stock',this.checked)" style="width:20px;min-height:20px"></td>
     <td><input value="${esc(l.ref)}" ${u('ref')} style="width:140px"></td><td><input value="${esc(l.desc)}" ${u('desc')} style="min-width:200px"></td><td><input value="${esc(l.marca)}" ${u('marca')} style="width:100px"></td>
     <td><input class="w-n" type="number" step="0.01" value="${l.cant}" ${u('cant')}></td><td><input class="w-n" type="number" step="0.01" value="${l.coste}" ${u('coste')}></td><td><input class="w-n" type="number" step="0.01" value="${l.dto||0}" ${u('dto')}></td>
-    <td class="num">${fE(num(l.cant)*num(l.coste)*(1-num(l.dto)/100))}</td>
+    <td class="num">${fE(impCL(l))}</td>
     <td class="sm">${c.estado==='confirmada'?(l.nuevo?'Alta nueva':l.articuloId?'Stock sumado':''):a?`Sí · stock ${num(a.stock)}`:'<span class="tag t-azul">Nuevo</span>'}</td>
     <td>${ed?`<button class="ic" title="Quitar línea" onclick="T.delCL('${c.id}',${i})">×</button>`:''}</td></tr>`}).join(''):`<tr><td colspan="10" class="empty">Sin líneas.</td></tr>`}
    </tbody></table></div><p class="mut sm">Desmarca "Stock" en las líneas que no sean recambios (portes, envases…): se apuntan en el gasto pero no en el inventario.</p></div>
@@ -1314,7 +1321,7 @@ window.T={go,ui,updO,updL,delL,addL,addArt,setVehOrden,facturarOrden,borrarOrden
   printO:t=>{if(ORD)imprimir(docOrden(ORD,t))},printF:id=>{const f=getF(id);imprimir(docHTML(f.tipo==='rectificativa'?'RECT':'FACTURA',f))},
   printIVA:(y,q)=>imprimir(docIVA(y,q)),guardarSalir:()=>{save();toast('Guardado');go(esPres(ORD)?'presupuestos':'ordenes')},
   csvE:csvEmitidas,csvR:csvRecibidas,exportar,importar,ejemplo,borrarTodo,borrarVeh,borrarCli,borrarGasto,borrarArt,borrarCita,citaOrden,subirLogo,quitarLogo,
-  releerC,cuadrarC:id=>{const c=getCompra(id),d=r2(num(c.base)-sum(c.lineas,l=>num(l.cant)*num(l.coste)*(1-num(l.dto)/100)));c.lineas.push({ref:'',desc:d<0?'Descuento / ajuste':'Portes, tasas u otros conceptos',marca:'',cant:1,coste:d,dto:0,stock:false});save();render()},
+  releerC,cuadrarC:id=>{const c=getCompra(id),d=r2(num(c.base)-sum(c.lineas,l=>impCL(l)));c.lineas.push({ref:'',desc:d<0?'Descuento / ajuste':'Portes, tasas u otros conceptos',marca:'',cant:1,coste:d,dto:0,stock:false});save();render()},
   setMargen:v=>{DB.config.margen=parseFloat(v)||0;save();toast('Margen guardado')},
   elegirCarpetaFact,revisarCarpeta,subirFacturas,updC,updCL,delCL,addCL,confirmarCompra,descartarCompra,borrarCompra,
   nuevoPresupuesto,aceptarP,rechazarP,reabrirP,addFotos,verFoto,
