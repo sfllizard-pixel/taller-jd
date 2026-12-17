@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Gestión de Taller</title>
 <meta name="app-id" content="gestion-taller">
-<meta name="app-version" content="1.4.3">
+<meta name="app-version" content="1.4.4">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
 <style>
@@ -170,7 +170,7 @@ table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-bl
 /* ============ DATOS ============ */
 const KEY='gestion_taller_v1';
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
-const defCfg=()=>({nombre:'Mi Taller',nif:'',direccion:'',cp:'',poblacion:'',provincia:'',telefono:'',email:'',iban:'',ivaDefecto:21,precioHora:45,serieFactura:'F',serieRect:'R',margen:40,urlActualizacion:'https://raw.githubusercontent.com/sfllizard-pixel/taller-jd/main/Gestion_Taller.html',
+const defCfg=()=>({nombre:'Mi Taller',nif:'',direccion:'',cp:'',poblacion:'',provincia:'',telefono:'',email:'',iban:'',ivaDefecto:21,precioHora:45,serieFactura:'F',serieRect:'R',margen:40,pvpModo:'tarifa',urlActualizacion:'https://raw.githubusercontent.com/sfllizard-pixel/taller-jd/main/Gestion_Taller.html',
  condPresupuesto:'Presupuesto válido durante 12 días hábiles. Los precios incluyen IVA desglosado. Cualquier trabajo adicional no previsto se comunicará al cliente antes de realizarse.',
  condResguardo:'El taller no se responsabiliza de objetos personales dejados en el vehículo. Las piezas sustituidas quedan a disposición del cliente si así lo indica.',
  pieFactura:'Garantía de las reparaciones según la normativa vigente (3 meses o 2.000 km como mínimo).'});
@@ -195,6 +195,7 @@ async function load(){
   try{DB=txt?Object.assign(defDB(),JSON.parse(txt)):defDB()}catch(e){DB=defDB()}
   DB.config=Object.assign(defCfg(),DB.config);
   DB.ordenes.forEach(o=>{if(o.estado==='Presupuesto'&&!o.facturaId&&!o.tipo){o.tipo='presupuesto';o.estadoP='Pendiente'}});
+  if(!DB.config.pvpTarifaHecho){DB.config.pvpTarifaHecho=true;if(DB.config.pvpModo!=='margen'&&DB.compras.length){DB.config.pvpModo='tarifa';aplicarTarifas();migrar=true}}
   if(migrar&&IDB.db){try{await IDB.set('db',JSON.stringify(DB))}catch(e){}}
   if(IDB.db){try{H.copias=(await IDB.get('h_copias'))||null;H.programa=(await IDB.get('h_programa'))||null;H.facturas=(await IDB.get('h_facturas'))||null}catch(e){}}
   if(H.facturas)EST.permFact=await permiso(H.facturas,false);
@@ -329,10 +330,10 @@ function formArticulo(id){
    ${fld('Referencia','ref',a.ref)}${fld('Descripción *','descripcion',a.descripcion,'text','wide required')}
    ${fld('Marca','marca',a.marca)}${fld('Proveedor','proveedor',a.proveedor)}${fld('Ubicación (estantería)','ubicacion',a.ubicacion)}
    ${fld('Stock','stock',a.stock,'number')}${fld('Stock mínimo (aviso)','stockMin',a.stockMin,'number')}
-   ${fld('Precio coste (sin IVA)','coste',a.coste,'number')}${fld('Precio venta (sin IVA)','pvp',a.pvp,'number')}
+   ${fld('Precio coste neto (sin IVA)','coste',a.coste,'number')}${fld('Precio tarifa proveedor (sin IVA)','tarifa',a.tarifa,'number')}${fld('Precio venta (sin IVA)','pvp',a.pvp,'number')}
    ${sel('IVA %','iva',IVAS,a.iva)}</div>`,
   {onSave:d=>{if(!d.descripcion.trim()){toast('Falta la descripción',1);return false}
-    ['stock','stockMin','coste','pvp','iva'].forEach(k=>d[k]=num(d[k]));
+    ['stock','stockMin','coste','tarifa','pvp','iva'].forEach(k=>d[k]=num(d[k]));
     if(id)Object.assign(a,d);else DB.articulos.push(Object.assign({id:uid()},d));save();render()}});
 }
 function formGasto(id){
@@ -926,10 +927,10 @@ function docIVA(y,q){const d=ivaTrim(y,q),c=DB.config;
 V.inventario=()=>{
   const q=UI.aq.toLowerCase().trim();let L=[...DB.articulos].sort((a,b)=>a.descripcion.localeCompare(b.descripcion));
   if(q)L=L.filter(a=>[a.ref,a.descripcion,a.marca,a.proveedor].join(' ').toLowerCase().includes(q));
-  return `<div class="hd"><div><h1>Recambios e inventario</h1><p>El stock baja solo al facturar una orden que use estos recambios. Valor del almacén (a coste): <b>${fE(sum(DB.articulos,a=>Math.max(0,num(a.stock))*num(a.coste)))}</b></p></div><button class="btn pri" onclick="T.formArticulo()">+ Nuevo recambio</button></div>
+  return `<div class="hd"><div><h1>Recambios e inventario</h1><p>El stock baja solo al facturar una orden que use estos recambios. Valor del almacén (a coste): <b>${fE(sum(DB.articulos,a=>Math.max(0,num(a.stock))*num(a.coste)))}</b></p></div><div class="row"><button class="btn" onclick="T.pvpTarifa()">PVP = tarifa del proveedor</button><button class="btn pri" onclick="T.formArticulo()">+ Nuevo recambio</button></div></div>
   <div class="card"><input style="max-width:360px;margin-bottom:12px" placeholder="Buscar referencia, descripción, proveedor…" value="${esc(UI.aq)}" oninput="T.ui('aq',this.value,1)">
-  <div id="lst">${L.length?`<div class="scroll"><table class="stack"><thead><tr><th>Ref.</th><th>Descripción</th><th>Marca</th><th>Proveedor</th><th>Ubicación</th><th class="num">Stock</th><th class="num">Coste</th><th class="num">PVP</th><th class="num">Margen</th><th></th></tr></thead><tbody>
-  ${L.map(a=>{const bajo=num(a.stockMin)>0&&num(a.stock)<=num(a.stockMin),mg=num(a.pvp)?Math.round((num(a.pvp)-num(a.coste))/num(a.pvp)*100):0;return `<tr class="clk" onclick="T.formArticulo('${a.id}')"><td>${esc(a.ref||'')}</td><td><b>${esc(a.descripcion)}</b></td><td>${esc(a.marca||'')}</td><td>${esc(a.proveedor||'')}</td><td>${esc(a.ubicacion||'')}</td><td class="num" style="${bajo?'color:var(--acc);font-weight:700':''}">${num(a.stock)}${bajo?' ⚠':''}</td><td class="num">${fE(a.coste)}</td><td class="num">${fE(a.pvp)}</td><td class="num">${mg}%</td><td><button class="ic" title="Borrar" onclick="event.stopPropagation();T.borrarArt('${a.id}')">×</button></td></tr>`}).join('')}</tbody></table></div>`:'<div class="empty"><b>Sin recambios</b>Da de alta los que tengas en el almacén (aceites, filtros, pastillas…).</div>'}</div></div>`;
+  <div id="lst">${L.length?`<div class="scroll"><table class="stack"><thead><tr><th>Ref.</th><th>Descripción</th><th>Marca</th><th>Proveedor</th><th>Ubicación</th><th class="num">Stock</th><th class="num">Coste</th><th class="num">PVP</th><th class="num">Beneficio</th><th></th></tr></thead><tbody>
+  ${L.map(a=>{const bajo=num(a.stockMin)>0&&num(a.stock)<=num(a.stockMin),mg=num(a.coste)?Math.round((num(a.pvp)-num(a.coste))/num(a.coste)*100):0;return `<tr class="clk" onclick="T.formArticulo('${a.id}')"><td>${esc(a.ref||'')}</td><td><b>${esc(a.descripcion)}</b></td><td>${esc(a.marca||'')}</td><td>${esc(a.proveedor||'')}</td><td>${esc(a.ubicacion||'')}</td><td class="num" style="${bajo?'color:var(--acc);font-weight:700':''}">${num(a.stock)}${bajo?' ⚠':''}</td><td class="num">${fE(a.coste)}</td><td class="num">${fE(a.pvp)}</td><td class="num">${fE(num(a.pvp)-num(a.coste))} <span class="mut sm">${mg}%</span></td><td><button class="ic" title="Borrar" onclick="event.stopPropagation();T.borrarArt('${a.id}')">×</button></td></tr>`}).join('')}</tbody></table></div>`:'<div class="empty"><b>Sin recambios</b>Da de alta los que tengas en el almacén (aceites, filtros, pastillas…).</div>'}</div></div>`;
 };
 
 V.agenda=()=>{
@@ -1150,18 +1151,23 @@ function updC(id,k,v){const c=getCompra(id);if(!c||c.estado!=='pendiente')return
 function updCL(id,i,k,v){const c=getCompra(id);if(!c||c.estado!=='pendiente')return;const l=c.lineas[i];l[k]=k==='stock'?!!v:['cant','coste','dto'].includes(k)?num(v):v;save();render()}
 function delCL(id,i){const c=getCompra(id);c.lineas.splice(i,1);save();render()}
 function addCL(id){const c=getCompra(id);c.lineas.push({ref:'',desc:'',marca:'',cant:1,coste:0,dto:0,stock:true});save();render()}
+const pvpDe=(neto,tarifa)=>DB.config.pvpModo==='margen'||!(tarifa>0)?r2(neto*(1+num(DB.config.margen)/100)):r2(tarifa);
+function aplicarTarifas(){const cs=DB.compras.filter(c=>c.estado==='confirmada').sort((a,b)=>(a.fecha||'').localeCompare(b.fecha||''));
+  cs.forEach(c=>c.lineas.forEach(l=>{const a=l.articuloId&&getA(l.articuloId);if(a&&num(l.coste)>0)a.tarifa=r2(num(l.coste))}));
+  let n=0;DB.articulos.forEach(a=>{if(num(a.tarifa)>0&&a.pvp!==a.tarifa){a.pvp=a.tarifa;n++}});return n}
 const artPorRef=(ref,desc)=>{const n=normMat(ref);if(n)return DB.articulos.find(a=>normMat(a.ref)===n);const d=String(desc||'').trim().toLowerCase();return d?DB.articulos.find(a=>!a.ref&&a.descripcion.trim().toLowerCase()===d):null};
 function confirmarCompra(id){
   const c=getCompra(id);if(!c.proveedor.trim())return toast('Falta el proveedor',1);if(!(num(c.total)>0))return toast('Falta el total de la factura',1);
   const L=c.lineas.filter(l=>l.stock&&l.desc.trim()),nuevos=L.filter(l=>!artPorRef(l.ref,l.desc)).length;
   const dup=DB.gastos.find(g=>c.numero&&g.numero===c.numero&&normMat(g.nifProv||g.proveedor)===normMat(c.nifProv||c.proveedor));
-  confirmar(`${dup?`<b style="color:var(--acc)">Atención: ya hay apuntada una factura ${esc(c.numero)} de este proveedor.</b><br><br>`:''}Se apuntará la factura <b>${esc(c.numero||'sin número')}</b> de <b>${esc(c.proveedor)}</b> por <b>${fE(c.total)}</b> en Gastos (para el IVA)${L.length?` y se sumarán <b>${L.length}</b> recambios al stock${nuevos?` (${nuevos} nuevos, con precio de venta = coste + ${num(DB.config.margen)}%)`:''}`:''}. ¿Continuar?`,async()=>{
+  confirmar(`${dup?`<b style="color:var(--acc)">Atención: ya hay apuntada una factura ${esc(c.numero)} de este proveedor.</b><br><br>`:''}Se apuntará la factura <b>${esc(c.numero||'sin número')}</b> de <b>${esc(c.proveedor)}</b> por <b>${fE(c.total)}</b> en Gastos (para el IVA)${L.length?` y se sumarán <b>${L.length}</b> recambios al stock${nuevos?` (${nuevos} nuevos)`:''}. Precio de venta: ${DB.config.pvpModo==='margen'?'coste + '+num(DB.config.margen)+'%':'el precio de tarifa de la factura (sin descuento)'}`:''}. ¿Continuar?`,async()=>{
     const g={id:uid(),fecha:c.fecha||hoy(),proveedor:c.proveedor,nifProv:c.nifProv,numero:c.numero,concepto:'Compra de recambios'+(c.lineas.length?` (${c.lineas.length} líneas)`:''),categoria:'Recambios',
       base:num(c.base),ivaPct:num(c.ivaPct),cuota:num(c.cuota),total:num(c.total),deducible:true,pagada:false,compraId:c.id};
     DB.gastos.push(g);
     L.forEach(l=>{const neto=r2(num(l.coste)*(1-num(l.dto)/100));let a=artPorRef(l.ref,l.desc);
-      if(!a){a={id:uid(),ref:l.ref,descripcion:l.desc,marca:l.marca,proveedor:c.proveedor,ubicacion:'',stock:0,stockMin:0,coste:neto,pvp:r2(neto*(1+num(DB.config.margen)/100)),iva:21};DB.articulos.push(a);l.nuevo=true}
-      else{a.coste=neto;if(!a.marca&&l.marca)a.marca=l.marca;if(!a.proveedor)a.proveedor=c.proveedor}
+      const tarifa=r2(num(l.coste)),pvp=pvpDe(neto,tarifa);
+      if(!a){a={id:uid(),ref:l.ref,descripcion:l.desc,marca:l.marca,proveedor:c.proveedor,ubicacion:'',stock:0,stockMin:0,coste:neto,tarifa,pvp,iva:21};DB.articulos.push(a);l.nuevo=true}
+      else{a.coste=neto;if(tarifa>0)a.tarifa=tarifa;if(DB.config.pvpModo!=='margen'&&tarifa>0)a.pvp=tarifa;if(!a.marca&&l.marca)a.marca=l.marca;if(!a.proveedor)a.proveedor=c.proveedor}
       a.stock=r2(num(a.stock)+num(l.cant));l.articuloId=a.id});
     c.estado='confirmada';c.gastoId=g.id;c.confirmada=hoy();save();await moverArchivo(c,'procesadas');toast('Compra confirmada: stock y gastos actualizados');go('compras');
   },'Confirmar compra');
@@ -1187,8 +1193,10 @@ V.compras=()=>{
    :H.facturas?`<p style="margin-top:0">El programa revisa la carpeta <b>${esc(H.facturas.name)}</b> al abrirse y cada 2 minutos. Guarda ahí los PDF que te mandan por correo (o fotos de las facturas en papel) y aparecerán abajo para revisar. Las ya confirmadas se mueven a la subcarpeta <b>procesadas</b>.</p>
      <div class="row"><button class="btn dark" onclick="T.revisarCarpeta(1)">Revisar carpeta ahora</button><button class="btn" onclick="T.elegirCarpetaFact()">Cambiar carpeta…</button></div>`
    :`<p style="margin-top:0">Elige una carpeta (por ejemplo <b>OneDrive\\Facturas proveedores</b>). Cuando guardes ahí una factura, el programa la leerá sola.</p><button class="btn pri" onclick="T.elegirCarpetaFact()">Elegir carpeta de facturas…</button>`}
-   <div class="row" style="margin-top:14px"><label class="f" style="max-width:260px"><span>Margen para recambios nuevos (%)</span><input type="number" step="1" value="${esc(DB.config.margen)}" onchange="T.setMargen(this.value)"></label>
-    <span class="mut sm" style="max-width:520px">Cuando una factura trae un recambio que no está en el inventario, se da de alta con precio de venta = coste + este margen. Luego lo puedes cambiar en Recambios.</span></div></div>
+   <div class="row" style="margin-top:14px;align-items:flex-end"><label class="f" style="max-width:420px"><span>Precio de venta de los recambios que entran por factura</span><select onchange="T.setPvpModo(this.value)">
+     <option value="tarifa" ${DB.config.pvpModo!=='margen'?'selected':''}>Precio de tarifa del proveedor (sin su descuento)</option><option value="margen" ${DB.config.pvpModo==='margen'?'selected':''}>Coste + un margen</option></select></label>
+    ${DB.config.pvpModo==='margen'?`<label class="f" style="max-width:160px"><span>Margen sobre coste (%)</span><input type="number" step="1" value="${esc(DB.config.margen)}" onchange="T.setMargen(this.value)"></label>`:''}</div>
+    <p class="mut sm" style="margin-bottom:0">${DB.config.pvpModo==='margen'?'Precio de venta = coste neto (con el descuento del proveedor) + el margen.':'Ejemplo: si la factura pone 16,29 € con un 55 % de descuento, el recambio os cuesta 7,33 € y al cliente se le cobra 16,29 €. Si queréis hacerle descuento al cliente, ponedlo en la columna "Dto %" de la orden o del presupuesto.'} Se aplica también a los recambios que ya existen cuando vuelven a entrar en otra factura.</p></div>
   <div class="card"><h3>Pendientes de revisar (${P.length})</h3>${P.length?tabla(P):'<div class="empty">No hay facturas pendientes.</div>'}</div>
   ${Hh.length?`<div class="card"><h3>Últimas procesadas</h3>${tabla(Hh)}</div>`:''}`;
 };
@@ -1322,6 +1330,8 @@ window.T={go,ui,updO,updL,delL,addL,addArt,setVehOrden,facturarOrden,borrarOrden
   printIVA:(y,q)=>imprimir(docIVA(y,q)),guardarSalir:()=>{save();toast('Guardado');go(esPres(ORD)?'presupuestos':'ordenes')},
   csvE:csvEmitidas,csvR:csvRecibidas,exportar,importar,ejemplo,borrarTodo,borrarVeh,borrarCli,borrarGasto,borrarArt,borrarCita,citaOrden,subirLogo,quitarLogo,
   releerC,cuadrarC:id=>{const c=getCompra(id),d=r2(num(c.base)-sum(c.lineas,l=>impCL(l)));c.lineas.push({ref:'',desc:d<0?'Descuento / ajuste':'Portes, tasas u otros conceptos',marca:'',cant:1,coste:d,dto:0,stock:false});save();render()},
+  setPvpModo:v=>{DB.config.pvpModo=v;save();render()},
+  pvpTarifa:()=>confirmar('Se pondrá como precio de venta el precio de tarifa del proveedor (el de la última factura, sin descuento) a todos los recambios que hayan entrado por factura. Los recambios dados de alta a mano no se tocan. ¿Continuar?',()=>{const n=aplicarTarifas();save();render();toast(n+' recambios actualizados')},'Actualizar precios'),
   setMargen:v=>{DB.config.margen=parseFloat(v)||0;save();toast('Margen guardado')},
   elegirCarpetaFact,revisarCarpeta,subirFacturas,updC,updCL,delCL,addCL,confirmarCompra,descartarCompra,borrarCompra,
   nuevoPresupuesto,aceptarP,rechazarP,reabrirP,addFotos,verFoto,
