@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Gestión de Taller</title>
 <meta name="app-id" content="gestion-taller">
-<meta name="app-version" content="1.2.2">
+<meta name="app-version" content="1.2.3">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
 <style>
@@ -940,7 +940,7 @@ V.ajustes=()=>{
   <div class="card" id="actualizar"><h3>Actualizaciones del programa</h3>
    <p style="margin-top:0">Versión instalada: <b>${esc(APP_VERSION)}</b>. Actualizar el programa <b>no borra ningún dato</b>: los datos van aparte. Antes de actualizar se guarda la versión anterior por si hay que volver atrás.</p>
    ${!FS_OK?`<div class="alert w" style="margin:0">Para actualizar desde aquí hace falta Google Chrome o Microsoft Edge. También puedes cerrar el programa y sustituir el archivo ${esc(NOMBRE_ARCHIVO)} por el nuevo.</div>`
-   :!H.programa?`<p>Para poder actualizar con un botón, vincula <b>una sola vez</b> la carpeta donde está el archivo <b>${esc(NOMBRE_ARCHIVO)}</b>. Ahora mismo el programa se está abriendo desde:<br><b style="word-break:break-all">${esc(CARPETA_PROGRAMA)}</b></p><button class="btn pri" onclick="T.vincularPrograma()">Vincular carpeta del programa…</button>`
+   :!H.programa?`<p>Para poder actualizar con un botón, vincula <b>una sola vez</b> la carpeta donde está el archivo <b>${esc(NOMBRE_ARCHIVO)}</b>. Ahora mismo el programa se está abriendo desde:<br><b style="word-break:break-all">${esc(CARPETA_PROGRAMA)}</b></p><div class="row"><button class="btn pri" onclick="T.vincularPrograma()">Vincular carpeta del programa…</button>${DB.config.urlActualizacion?'<button class="btn" onclick="T.buscarActualizacion()">Buscar actualizaciones</button>':''}</div>`
    :`<p class="sm">Carpeta del programa: <b>${esc(H.programa.name)}</b> <button class="btn sm" onclick="T.vincularPrograma()">Cambiar</button></p>
      <div class="row">${DB.config.urlActualizacion?'<button class="btn dark" onclick="T.buscarActualizacion()">Buscar actualizaciones</button>':''}
      <label class="btn ${DB.config.urlActualizacion?'':'dark'}">Instalar actualización desde archivo…<input type="file" accept=".html,text/html" style="display:none" onchange="T.actualizarDesdeArchivo(this.files[0]);this.value=''"></label>
@@ -1059,7 +1059,7 @@ $('#bNuevoVeh').onclick=()=>formVehiculo();
 window.addEventListener('hashchange',()=>{render();window.scrollTo(0,0)});
 try{const bc=new BroadcastChannel('gestion_taller');bc.onmessage=e=>{if(e.data==='hola')bc.postMessage('aqui');if(e.data==='hola'||e.data==='aqui'){EST.otraPestana=true;pintaAvisos()}};bc.postMessage('hola')}catch(e){}
 $('#view').innerHTML='<div class="empty">Cargando…</div>';
-load().then(()=>{render();copiaAuto();buscarActualizacion(true)}).catch(e=>{DB=DB||defDB();render();toast('Error al cargar los datos: '+((e&&e.message)||e),1)});
+load().then(()=>{render();copiaAuto();buscarActualizacion(true);setInterval(()=>buscarActualizacion(true),30*60*1000)}).catch(e=>{DB=DB||defDB();render();toast('Error al cargar los datos: '+((e&&e.message)||e),1)});
 }
 </script>
 </body>
