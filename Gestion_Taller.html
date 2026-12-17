@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Gestión de Taller</title>
 <meta name="app-id" content="gestion-taller">
-<meta name="app-version" content="1.1.1">
+<meta name="app-version" content="1.2.0">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
 <style>
@@ -48,6 +48,9 @@ main{padding:0 0 60px}
 .ver{color:#7d838c;font-size:12px;padding:16px 12px 0}
 details summary{cursor:pointer;color:var(--mut);font-weight:600;padding:6px 0}
 .card ul{margin:6px 0 12px;padding-left:20px}
+.fotos{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
+.fotos button{padding:0;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--bg);aspect-ratio:4/3;cursor:pointer}
+.fotos img{width:100%;height:100%;object-fit:cover;display:block}
 .hd{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-bottom:18px}
 .hd p{margin:4px 0 0;color:var(--mut)}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
@@ -143,6 +146,7 @@ table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-bl
     <div class="top">
       <div class="sbox"><input id="q" type="search" placeholder="Buscar matrícula, cliente, teléfono, nº de orden o factura…" autocomplete="off"><div id="sres"></div></div>
       <button class="btn pri" id="bNuevaOrden">+ Nueva orden</button>
+      <button class="btn" id="bNuevoPres">+ Presupuesto</button>
       <button class="btn" id="bNuevoVeh">+ Vehículo</button>
     </div>
     <div id="avisos"></div>
@@ -168,9 +172,10 @@ const APP_VERSION=(document.querySelector('meta[name="app-version"]')||{}).conte
 const NOMBRE_ARCHIVO=(()=>{try{return decodeURIComponent(location.pathname.split('/').pop())||'Gestion_Taller.html'}catch(e){return 'Gestion_Taller.html'}})();
 const FS_OK=typeof window.showDirectoryPicker==='function';
 const IDB={db:null,
-  open(){return new Promise((res,rej)=>{const r=indexedDB.open('gestion_taller',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>{IDB.db=r.result;res()};r.onerror=()=>rej(r.error)})},
-  get(k){return new Promise((res,rej)=>{const q=IDB.db.transaction('kv').objectStore('kv').get(k);q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)})},
-  set(k,v){return new Promise((res,rej)=>{const tx=IDB.db.transaction('kv','readwrite');tx.objectStore('kv').put(v,k);tx.oncomplete=()=>res();tx.onerror=()=>rej(tx.error);tx.onabort=()=>rej(tx.error)})}};
+  open(){return new Promise((res,rej)=>{const r=indexedDB.open('gestion_taller',2);r.onupgradeneeded=()=>{const d=r.result;if(!d.objectStoreNames.contains('kv'))d.createObjectStore('kv');if(!d.objectStoreNames.contains('fotos'))d.createObjectStore('fotos')};r.onsuccess=()=>{IDB.db=r.result;res()};r.onerror=()=>rej(r.error)})},
+  get(k,st='kv'){return new Promise((res,rej)=>{const q=IDB.db.transaction(st).objectStore(st).get(k);q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)})},
+  set(k,v,st='kv'){return new Promise((res,rej)=>{const tx=IDB.db.transaction(st,'readwrite');tx.objectStore(st).put(v,k);tx.oncomplete=()=>res();tx.onerror=()=>rej(tx.error);tx.onabort=()=>rej(tx.error)})},
+  del(k,st='kv'){return new Promise((res,rej)=>{const tx=IDB.db.transaction(st,'readwrite');tx.objectStore(st).delete(k);tx.oncomplete=()=>res();tx.onerror=()=>rej(tx.error)})}};
 const H={copias:null,programa:null};
 const EST={perm:'none',ultimaAuto:null,errCopia:'',nueva:null,otraPestana:false,conflicto:null};
 async function load(){
@@ -179,6 +184,7 @@ async function load(){
   if(!txt){try{txt=localStorage.getItem(KEY);migrar=!!txt}catch(e){}}
   try{DB=txt?Object.assign(defDB(),JSON.parse(txt)):defDB()}catch(e){DB=defDB()}
   DB.config=Object.assign(defCfg(),DB.config);
+  DB.ordenes.forEach(o=>{if(o.estado==='Presupuesto'&&!o.facturaId&&!o.tipo){o.tipo='presupuesto';o.estadoP='Pendiente'}});
   if(migrar&&IDB.db){try{await IDB.set('db',JSON.stringify(DB))}catch(e){}}
   if(IDB.db){try{H.copias=(await IDB.get('h_copias'))||null;H.programa=(await IDB.get('h_programa'))||null}catch(e){}}
   if(H.copias)EST.perm=await permiso(H.copias,false);
@@ -212,7 +218,9 @@ const getC=id=>DB.clientes.find(c=>c.id===id), getV=id=>DB.vehiculos.find(v=>v.i
 const vehByMat=m=>{const n=normMat(m);return n?DB.vehiculos.find(v=>normMat(v.matricula)===n):null};
 const byFechaDesc=(a,b)=>(b.fecha||'').localeCompare(a.fecha||'')||(b.numero||'').localeCompare(a.numero||'');
 const telWA=t=>{let d=String(t||'').replace(/\D/g,'');if(d.length===9)d='34'+d;return d};
-const ESTADOS=['Presupuesto','Pendiente','En reparación','Esperando piezas','Terminado','Entregado'];
+const ESTADOS=['Pendiente','En reparación','Esperando piezas','Terminado','Entregado'];
+const esPres=o=>o&&o.tipo==='presupuesto',ORDS=()=>DB.ordenes.filter(o=>!esPres(o)),PRES=()=>DB.ordenes.filter(esPres);
+const PCOL={Pendiente:'amar',Aceptado:'verde',Rechazado:'gris'},tagP=e=>`<span class="tag t-${PCOL[e]||'gris'}">${esc(e)}</span>`;
 const ECOL={'Presupuesto':'gris','Pendiente':'amar','En reparación':'azul','Esperando piezas':'morado','Terminado':'verde','Entregado':'oscuro'};
 const TIPOS={MO:'Mano de obra',REC:'Recambio',OTR:'Otros'};
 const IVAS=[21,10,4,0];
@@ -348,15 +356,37 @@ function formCita(id,pre){
 }
 
 /* ============ ÓRDENES ============ */
-function nuevaOrden(pre={}){
+function crearOrden(pre={}){
   const y=hoy().slice(0,4);
   const o=Object.assign({id:uid(),numero:`OR${y}-${pad(nextNum('OR'+y),4)}`,fecha:hoy(),estado:'Pendiente',vehiculoId:'',clienteId:'',km:'',combustible:'1/2',
     averia:'',diagnostico:'',interno:'',mecanico:'',fechaPrevista:'',autoriza:false,piezas:false,lineas:[],facturaId:null},pre);
   const v=getV(o.vehiculoId);if(v){o.clienteId=o.clienteId||v.clienteId||'';o.km=o.km||v.km||''}
-  DB.ordenes.push(o);save();go('orden-'+o.id);
+  DB.ordenes.push(o);save();return o;
 }
+function nuevaOrden(pre={}){const o=crearOrden(pre);go('orden-'+o.id)}
+function nuevoPresupuesto(pre={}){
+  const y=hoy().slice(0,4);
+  const o=Object.assign({id:uid(),tipo:'presupuesto',numero:`P${y}-${pad(nextNum('P'+y),4)}`,fecha:hoy(),estado:'Presupuesto',estadoP:'Pendiente',vehiculoId:'',clienteId:'',km:'',
+    averia:'',diagnostico:'',interno:'',lineas:[],fotos:[]},pre);
+  const v=getV(o.vehiculoId);if(v){o.clienteId=o.clienteId||v.clienteId||'';o.km=o.km||v.km||''}
+  DB.ordenes.push(o);save();go('presupuesto-'+o.id);
+}
+function aceptarP(id,facturar){const p=getO(id);if(!p.lineas.length)return toast('El presupuesto no tiene líneas',1);
+  if(facturar&&!getC(p.clienteId))return toast('Asigna un cliente al presupuesto antes de facturar',1);
+  confirmar(`¿El cliente ha aceptado el presupuesto <b>${esc(p.numero)}</b> por <b>${fE(calc(p.lineas).total)}</b>?<br><br>Se creará una orden de trabajo con las mismas líneas${facturar?' y a continuación se te pedirá confirmar la factura':''}. El presupuesto queda guardado tal cual se le dio al cliente.`,()=>{
+    const o=crearOrden({vehiculoId:p.vehiculoId,clienteId:p.clienteId,km:p.km,averia:p.averia,diagnostico:p.diagnostico,interno:p.interno,
+      lineas:JSON.parse(JSON.stringify(p.lineas)),fotos:(p.fotos||[]).map(f=>Object.assign({},f)),autoriza:true,presupuestoId:p.id,presupuestoNum:p.numero,estado:facturar?'Terminado':'Pendiente'});
+    p.estadoP='Aceptado';p.fechaAceptacion=hoy();p.ordenId=o.id;save();go('orden-'+o.id);
+    if(facturar)setTimeout(()=>facturarOrden(o.id),250);
+  },'Sí, lo ha aceptado')}
+function rechazarP(id){const p=getO(id);p.estadoP='Rechazado';p.fechaRespuesta=hoy();save();render()}
+function reabrirP(id){const p=getO(id);p.estadoP='Pendiente';save();render()}
+function presWA(o){const c=getC(o.clienteId),v=getV(o.vehiculoId),k=calc(o.lineas);
+  const det=o.lineas.slice(0,12).map(l=>`- ${l.desc}${num(l.cant)!==1?' x'+num(l.cant):''}`).join('\n');
+  const msg=`Hola ${c.nombre.split(' ')[0]}, le enviamos el presupuesto ${o.numero} de ${DB.config.nombre}${v?' para su '+vehTxt(v)+' ('+v.matricula+')':''}:\n${det}\nTotal: ${fE(k.total)} (IVA incluido).\n¿Le parece bien que procedamos con la reparación?`;
+  return `https://wa.me/${telWA(c.telefono)}?text=${encodeURIComponent(msg)}`}
 let ORD=null;
-function lock(){return !!(ORD&&ORD.facturaId)}
+function lock(){return !!(ORD&&(ORD.facturaId||(esPres(ORD)&&ORD.estadoP==='Aceptado')))}
 function updO(k,v){if(!ORD)return;ORD[k]=v;
   if(k==='km'){const veh=getV(ORD.vehiculoId);if(veh&&num(v)>num(veh.km))veh.km=num(v)}
   if(k==='estado'&&v==='Entregado'&&!ORD.fechaEntrega)ORD.fechaEntrega=hoy();
@@ -406,8 +436,10 @@ function facturarOrden(id){
     o.facturaId=fac.id;if(o.estado==='Presupuesto')o.estado='Terminado';DB.facturas.push(fac);save();toast('Factura '+fac.numero+' emitida');go('factura-'+fac.id);
   },'Emitir factura');
 }
-function borrarOrden(id){const o=getO(id);if(o.facturaId)return toast('No se puede borrar una orden ya facturada',1);
-  confirmar(`¿Borrar la orden ${esc(o.numero)}? No se puede deshacer.`,()=>{DB.ordenes=DB.ordenes.filter(x=>x.id!==id);save();go('ordenes')},'Borrar')}
+function borrarOrden(id){const o=getO(id),P=esPres(o);
+  if(o.facturaId)return toast('No se puede borrar una orden ya facturada',1);
+  if(P&&o.estadoP==='Aceptado')return toast('No se puede borrar un presupuesto aceptado',1);
+  confirmar(`¿Borrar ${P?'el presupuesto':'la orden'} ${esc(o.numero)}? No se puede deshacer.`,()=>{const fs=o.fotos||[];DB.ordenes=DB.ordenes.filter(x=>x.id!==id);fs.forEach(f=>limpiarFoto(f.id));save();go(P?'presupuestos':'ordenes')},'Borrar')}
 function avisoWA(id){const o=getO(id),c=getC(o.clienteId),v=getV(o.vehiculoId);
   if(!c||!c.telefono)return toast('El cliente no tiene teléfono',1);
   const msg=`Hola ${c.nombre.split(' ')[0]}, le escribimos de ${DB.config.nombre}. Su vehículo ${v?v.matricula:''} ya está listo para recoger. Importe: ${fE(calc(o.lineas).total)} (IVA incluido). ¡Gracias!`;
@@ -445,6 +477,7 @@ function docHTML(tipo,d){
   ${d.motivo?`<div class="box"><b>Motivo de la rectificación:</b> ${esc(d.motivo)}</div>`:''}
   ${res?`<div class="dg"><div><b>Avería / trabajo solicitado por el cliente</b><div class="box">${esc(d.averia||'')}</div></div><div><b>Fecha prevista de entrega</b><div class="box">${fD(d.fechaPrevista)||'—'}</div></div></div>
    <div style="margin-bottom:10px">☐ El cliente ${d.autoriza?'<b>autoriza</b>':'autoriza'} la reparación ${d.lineas.length?'según el presupuesto adjunto':''} &nbsp; ☐ Renuncia al presupuesto previo &nbsp; ${d.piezas?'☑':'☐'} Desea recuperar las piezas sustituidas</div>`:''}
+  ${tipo==='PRESUPUESTO'&&(d.averia||d.diagnostico)?`<div class="box">${d.averia?'<b>Trabajo solicitado:</b> '+esc(d.averia):''}${d.averia&&d.diagnostico?'\n':''}${d.diagnostico?'<b>Observaciones:</b> '+esc(d.diagnostico):''}</div>`:''}
   ${d.lineas.length?`<table><thead><tr><th>Concepto</th><th>Ref.</th><th class="num">Cant.</th><th class="num">Precio</th><th class="num">Dto.</th><th class="num">IVA</th><th class="num">Importe</th></tr></thead><tbody>
    ${d.lineas.map(l=>`<tr><td>${esc(l.desc)}${l.tipo==='MO'?' <span style="color:#777">(mano de obra)</span>':''}</td><td>${esc(l.ref)}</td><td class="num">${num(l.cant).toLocaleString('es-ES')}</td><td class="num">${fE(l.precio)}</td><td class="num">${num(l.dto)?num(l.dto)+'%':''}</td><td class="num">${num(l.iva)}%</td><td class="num">${fE(impL(l))}</td></tr>`).join('')}
    </tbody></table><div style="margin-top:10px">${totHTML(k)}</div>`:''}
@@ -493,6 +526,7 @@ async function copiaAuto(aviso){
     await escribir(sub,`copia_${d}.json`,txt);
     if(!limpiado){limpiado=true;const ns=[];for await(const [n,x] of sub.entries())if(x.kind==='file'&&/^copia_\d{4}-\d\d-\d\d\.json$/.test(n))ns.push(n);
       ns.sort();for(const n of ns.slice(0,Math.max(0,ns.length-90)))await sub.removeEntry(n)}
+    if(!fotosSync){fotosSync=true;syncFotos()}
     EST.ultimaAuto=new Date();EST.errCopia='';
     if(DB.ultimaCopia!==d){DB.ultimaCopia=d;save()}
     if(aviso)toast('Copia guardada en la carpeta "'+H.copias.name+'"');
@@ -575,7 +609,7 @@ function pintaAvisos(){const a=$('#avisos');if(!a)return;const L=[];
 }
 
 /* ============ VISTAS ============ */
-const UI={oe:'activas',oq:'',fy:new Date().getFullYear(),fe:'',fq:'',iy:new Date().getFullYear(),iq:Math.ceil((new Date().getMonth()+1)/3),gy:new Date().getFullYear(),gq:0,cq:'',vq:'',aq:''};
+const UI={pe:'Pendiente',pq:'',oe:'activas',oq:'',fy:new Date().getFullYear(),fe:'',fq:'',iy:new Date().getFullYear(),iq:Math.ceil((new Date().getMonth()+1)/3),gy:new Date().getFullYear(),gq:0,cq:'',vq:'',aq:''};
 const V={};
 
 V.inicio=()=>{
@@ -613,7 +647,7 @@ V.inicio=()=>{
 };
 
 V.ordenes=()=>{
-  let L=[...DB.ordenes].sort(byFechaDesc);
+  let L=ORDS().sort(byFechaDesc);
   if(UI.oe==='activas')L=L.filter(o=>o.estado!=='Entregado');else if(UI.oe)L=L.filter(o=>o.estado===UI.oe);
   const q=UI.oq.toLowerCase().trim(),nq=normMat(q);
   if(q)L=L.filter(o=>{const v=getV(o.vehiculoId),c=getC(o.clienteId);return o.numero.toLowerCase().includes(q)||(nq&&v&&normMat(v.matricula).includes(nq))||(c&&c.nombre.toLowerCase().includes(q))||(v&&vehTxt(v).toLowerCase().includes(q))});
@@ -625,36 +659,47 @@ V.ordenes=()=>{
 function tablaOrdenes(L){return L.length?`<table class="stack"><thead><tr><th>Nº</th><th>Entrada</th><th>Matrícula</th><th>Vehículo</th><th>Cliente</th><th>Estado</th><th class="num">Total</th><th>Factura</th></tr></thead><tbody>
   ${L.map(o=>{const v=getV(o.vehiculoId),c=getC(o.clienteId),f=o.facturaId&&getF(o.facturaId);return `<tr class="clk" onclick="T.go('orden-${o.id}')"><td><b>${esc(o.numero)}</b></td><td>${fD(o.fecha)}</td><td>${matH(v&&v.matricula)}</td><td>${esc(vehTxt(v))}</td><td>${esc(c?c.nombre:'—')}</td><td>${tagE(o.estado)}</td><td class="num">${fE(calc(o.lineas).total)}</td><td>${f?`<span class="tag ${f.cobrada?'t-verde':'t-rojo'}">${esc(f.numero)}</span>`:'<span class="mut sm">Sin facturar</span>'}</td></tr>`}).join('')}</tbody></table>`:'<div class="empty"><b>No hay órdenes</b>Crea una con "+ Nueva orden".</div>'}
 
-V.orden=id=>{
-  ORD=getO(id);if(!ORD)return '<div class="empty"><b>Orden no encontrada</b></div>';
-  const o=ORD,v=getV(o.vehiculoId),c=getC(o.clienteId),f=o.facturaId&&getF(o.facturaId);
-  const hist=v?DB.ordenes.filter(x=>x.vehiculoId===v.id&&x.id!==o.id).sort(byFechaDesc).slice(0,4):[];
-  const wa=o.estado==='Terminado'&&c&&c.telefono?avisoWA(o.id):'';
-  setTimeout(pintaLineas,0);
-  return `<div class="hd"><div><p><a href="#ordenes">← Órdenes</a></p><h1>Orden ${esc(o.numero)}</h1><p>Entrada ${fD(o.fecha)} ${o.fechaEntrega?'· entregado '+fD(o.fechaEntrega):''}</p></div>
+V.orden=id=>{const o=getO(id);return o&&!esPres(o)?editor(o):'<div class="empty"><b>Orden no encontrada</b></div>'};
+V.presupuesto=id=>{const o=getO(id);return o&&esPres(o)?editor(o):'<div class="empty"><b>Presupuesto no encontrado</b></div>'};
+function editor(o){
+  ORD=o;const P=esPres(o),v=getV(o.vehiculoId),c=getC(o.clienteId),f=!P&&o.facturaId&&getF(o.facturaId);
+  const hist=v?ORDS().filter(x=>x.vehiculoId===v.id&&x.id!==o.id).sort(byFechaDesc).slice(0,4):[];
+  const wa=!P&&o.estado==='Terminado'&&c&&c.telefono?avisoWA(o.id):'';
+  const oa=P&&o.ordenId&&getO(o.ordenId),pr=!P&&o.presupuestoId&&getO(o.presupuestoId);
+  setTimeout(()=>{pintaLineas();pintaFotos()},0);
+  const cab=P?`<div class="hd"><div><p><a href="#presupuestos">← Presupuestos</a></p><h1>Presupuesto ${esc(o.numero)}</h1><p>${fD(o.fecha)} · ${tagP(o.estadoP)}</p></div>
+   <div class="row"><button class="btn" onclick="T.printO('PRESUPUESTO')">Imprimir / PDF</button>
+   ${c&&c.telefono&&o.lineas.length?`<a class="btn ok" target="_blank" rel="noopener" href="${presWA(o)}">Enviar por WhatsApp</a>`:''}
+   ${o.estadoP==='Pendiente'?`<button class="btn" onclick="T.rechazarP('${o.id}')">Rechazado</button><button class="btn dark" onclick="T.aceptarP('${o.id}',false)">Aceptado: crear orden</button><button class="btn pri" onclick="T.aceptarP('${o.id}',true)">Aceptado: facturar</button>`:''}
+   ${o.estadoP==='Rechazado'?`<button class="btn" onclick="T.reabrirP('${o.id}')">Volver a pendiente</button>`:''}
+   ${oa?`<a class="btn dark" href="#orden-${oa.id}">Ver orden ${esc(oa.numero)}</a>`:''}</div></div>
+   ${o.estadoP==='Aceptado'?`<div class="alert i"><div>Aceptado el ${fD(o.fechaAceptacion)}${oa?' · se creó la orden '+esc(oa.numero):''}. El presupuesto queda guardado tal cual; los cambios se hacen en la orden.</div></div>`
+    :o.estadoP==='Pendiente'?`<div class="alert w"><div>Un presupuesto <b>no genera factura ni cobro pendiente</b>. Cuando el cliente lo acepte, pásalo a orden de trabajo o directamente a factura con los botones de arriba.</div></div>`:''}`
+  :`<div class="hd"><div><p><a href="#ordenes">← Órdenes</a></p><h1>Orden ${esc(o.numero)}</h1><p>Entrada ${fD(o.fecha)} ${o.fechaEntrega?'· entregado '+fD(o.fechaEntrega):''}${pr?` · viene del presupuesto <a href="#presupuesto-${pr.id}">${esc(pr.numero)}</a>`:''}</p></div>
    <div class="row"><select style="width:auto" onchange="T.updO('estado',this.value)">${ESTADOS.map(e=>`<option ${o.estado===e?'selected':''}>${e}</option>`).join('')}</select>
-   <button class="btn" onclick="T.printO('RESGUARDO')">Imprimir resguardo</button><button class="btn" onclick="T.printO('PRESUPUESTO')">Imprimir presupuesto</button>
+   <button class="btn" onclick="T.printO('RESGUARDO')">Imprimir resguardo</button>
    ${wa?`<a class="btn ok" target="_blank" rel="noopener" href="${wa}">Avisar por WhatsApp</a>`:''}
    ${f?`<a class="btn dark" href="#factura-${f.id}">Ver factura ${esc(f.numero)}</a>`:`<button class="btn pri" onclick="T.facturarOrden('${o.id}')">Facturar</button>`}</div></div>
-  ${f?`<div class="alert i">Esta orden ya está facturada (${esc(f.numero)}). Las líneas no se pueden modificar; si hay un error, emite una factura rectificativa desde la factura.</div>`:''}
+  ${f?`<div class="alert i">Esta orden ya está facturada (${esc(f.numero)}). Las líneas no se pueden modificar; si hay un error, emite una factura rectificativa desde la factura.</div>`:''}`;
+  return `${cab}
   <div class="grid g2">
    <div class="card"><h3>Vehículo y cliente</h3>
     <datalist id="dlv">${DB.vehiculos.map(x=>{const cc=getC(x.clienteId);return `<option value="${esc(x.matricula)}">${esc(vehTxt(x)+(cc?' · '+cc.nombre:''))}</option>`}).join('')}</datalist>
     <div class="fg"><label class="f"><span>Matrícula</span><input list="dlv" value="${esc(v?v.matricula:'')}" placeholder="Escribe la matrícula" style="text-transform:uppercase;font-weight:700" onchange="T.setVehOrden(this.value)"></label>
      <label class="f w2"><span>Cliente</span><select onchange="T.updO('clienteId',this.value)"><option value="">— Sin cliente —</option>${[...DB.clientes].sort((a,b)=>a.nombre.localeCompare(b.nombre)).map(x=>`<option value="${x.id}" ${x.id===o.clienteId?'selected':''}>${esc(x.nombre)}</option>`).join('')}</select></label>
-     <label class="f"><span>Km a la entrada</span><input type="number" value="${esc(o.km)}" onchange="T.updO('km',this.value)"></label>
-     <label class="f"><span>Combustible</span><select onchange="T.updO('combustible',this.value)">${['Reserva','1/4','1/2','3/4','Lleno','Carga eléctrica'].map(x=>`<option ${o.combustible===x?'selected':''}>${x}</option>`).join('')}</select></label>
-     <label class="f"><span>Fecha entrada</span><input type="date" value="${esc(o.fecha)}" onchange="T.updO('fecha',this.value)"></label>
-     <label class="f"><span>Entrega prevista</span><input type="date" value="${esc(o.fechaPrevista)}" onchange="T.updO('fechaPrevista',this.value)"></label>
-     <label class="f"><span>Mecánico</span><input value="${esc(o.mecanico)}" onchange="T.updO('mecanico',this.value)"></label></div>
+     <label class="f"><span>${P?'Km actuales':'Km a la entrada'}</span><input type="number" value="${esc(o.km)}" onchange="T.updO('km',this.value)"></label>
+     ${P?'':`<label class="f"><span>Combustible</span><select onchange="T.updO('combustible',this.value)">${['Reserva','1/4','1/2','3/4','Lleno','Carga eléctrica'].map(x=>`<option ${o.combustible===x?'selected':''}>${x}</option>`).join('')}</select></label>`}
+     <label class="f"><span>${P?'Fecha del presupuesto':'Fecha entrada'}</span><input type="date" value="${esc(o.fecha)}" onchange="T.updO('fecha',this.value)"></label>
+     ${P?'':`<label class="f"><span>Entrega prevista</span><input type="date" value="${esc(o.fechaPrevista)}" onchange="T.updO('fechaPrevista',this.value)"></label>
+     <label class="f"><span>Mecánico</span><input value="${esc(o.mecanico)}" onchange="T.updO('mecanico',this.value)"></label>`}</div>
     <div style="margin-top:12px" class="sm">${v?`<a href="#vehiculo-${v.id}">${esc(vehTxt(v))}</a> · ${esc(v.combustible||'')} ${v.bastidor?'· VIN '+esc(v.bastidor):''}`:'<span class="mut">Escribe la matrícula; si no existe te ofrecerá darla de alta.</span>'}
      ${c?`<br><a href="#cliente-${c.id}">${esc(c.nombre)}</a> ${c.telefono?'· '+esc(c.telefono):''}`:''}</div></div>
    <div class="card"><h3>Trabajo</h3><div class="fg">
-    <label class="f wf"><span>Avería / lo que pide el cliente</span><textarea onchange="T.updO('averia',this.value)">${esc(o.averia)}</textarea></label>
-    <label class="f wf"><span>Diagnóstico / trabajo realizado</span><textarea onchange="T.updO('diagnostico',this.value)">${esc(o.diagnostico)}</textarea></label>
+    <label class="f wf"><span>${P?'Trabajo a presupuestar (sale impreso)':'Avería / lo que pide el cliente'}</span><textarea onchange="T.updO('averia',this.value)">${esc(o.averia)}</textarea></label>
+    <label class="f wf"><span>${P?'Observaciones para el cliente (salen impresas)':'Diagnóstico / trabajo realizado'}</span><textarea onchange="T.updO('diagnostico',this.value)">${esc(o.diagnostico)}</textarea></label>
     <label class="f wf"><span>Notas internas (no salen impresas)</span><textarea style="min-height:50px" onchange="T.updO('interno',this.value)">${esc(o.interno)}</textarea></label>
-    <label class="chk wf"><input type="checkbox" ${o.autoriza?'checked':''} onchange="T.updO('autoriza',this.checked)"> Cliente autoriza la reparación / acepta presupuesto</label>
-    <label class="chk wf"><input type="checkbox" ${o.piezas?'checked':''} onchange="T.updO('piezas',this.checked)"> Cliente quiere llevarse las piezas sustituidas</label></div></div>
+    ${P?'':`<label class="chk wf"><input type="checkbox" ${o.autoriza?'checked':''} onchange="T.updO('autoriza',this.checked)"> Cliente autoriza la reparación / acepta presupuesto</label>
+    <label class="chk wf"><input type="checkbox" ${o.piezas?'checked':''} onchange="T.updO('piezas',this.checked)"> Cliente quiere llevarse las piezas sustituidas</label>`}</div></div>
   </div>
   <div class="card"><h3>Mano de obra, recambios y conceptos</h3>
    ${lock()?'':`<div class="row" style="margin-bottom:10px"><button class="btn" onclick="T.addL('MO')">+ Mano de obra (${fE(DB.config.precioHora)}/h)</button><button class="btn" onclick="T.addL('REC')">+ Recambio libre</button><button class="btn" onclick="T.addL('OTR')">+ Otro concepto</button>
@@ -662,8 +707,60 @@ V.orden=id=>{
     <input id="addArt" list="dla" style="max-width:340px" placeholder="Añadir recambio del inventario…" onchange="T.addArt(this.value)"></div>`}
    <div class="scroll"><table class="lin"><thead><tr><th>Tipo</th><th>Ref.</th><th>Descripción</th><th class="num">Cant./h</th><th class="num">Precio €</th><th class="num">Dto %</th><th>IVA %</th><th class="num">Importe</th><th></th></tr></thead><tbody id="lineas"></tbody></table></div>
    <div id="totO" style="margin-top:12px"></div><p class="mut sm">Precios sin IVA. El IVA se calcula por línea según el tipo elegido.</p></div>
+  <div class="card"><h3><span>Fotos <span class="mut sm" style="font-weight:400;font-family:Barlow,system-ui,sans-serif">solo para el taller: no se imprimen ni se envían al cliente</span></span>
+   <label class="btn sm pri">+ Añadir fotos<input type="file" accept="image/*" multiple style="display:none" onchange="T.addFotos(this.files);this.value=''"></label></h3><div id="fotos" class="fotos"></div></div>
   ${hist.length?`<div class="card"><h3>Reparaciones anteriores de este coche <a class="btn sm" href="#vehiculo-${v.id}">Historial completo</a></h3><div class="lst">${hist.map(h=>`<div><a href="#orden-${h.id}">${fD(h.fecha)} · ${esc(h.numero)}</a><span class="mut sm">${esc((h.diagnostico||h.averia||'').slice(0,90))}</span><span>${h.km?Number(h.km).toLocaleString('es-ES')+' km · ':''}${fE(calc(h.lineas).total)}</span></div>`).join('')}</div></div>`:''}
-  ${f?'':`<div class="row"><button class="btn del" onclick="T.borrarOrden('${o.id}')">Borrar orden</button></div>`}`;
+  ${f||(P&&o.estadoP==='Aceptado')?'':`<div class="row"><button class="btn del" onclick="T.borrarOrden('${o.id}')">Borrar ${P?'presupuesto':'orden'}</button></div>`}`;
+}
+
+/* ============ FOTOS ============ */
+const FURL={};
+async function getFotoBlob(id){let b=null;try{if(IDB.db)b=await IDB.get(id,'fotos')}catch(e){}
+  if(!b&&H.copias&&EST.perm==='granted'){try{const d=await H.copias.getDirectoryHandle('fotos');b=await (await d.getFileHandle(id+'.jpg')).getFile();if(IDB.db)await IDB.set(id,b,'fotos')}catch(e){b=null}}
+  return b}
+async function urlFoto(id){if(FURL[id])return FURL[id];const b=await getFotoBlob(id);return b?(FURL[id]=URL.createObjectURL(b)):null}
+function pintaFotos(){const el=$('#fotos');if(!el||!ORD)return;const F=ORD.fotos||[];
+  el.innerHTML=F.length?F.map((f,i)=>`<button type="button" onclick="T.verFoto(${i})" title="${esc(f.nota||'Foto del '+fD(f.fecha))}"><img data-foto="${esc(f.id)}" alt="Foto ${i+1}"></button>`).join('')
+    :'<div class="mut sm">Sin fotos. Desde un móvil o una tablet se pueden hacer directamente con la cámara.</div>';
+  el.querySelectorAll('img[data-foto]').forEach(async im=>{const u=await urlFoto(im.dataset.foto);if(u)im.src=u;else im.alt='No disponible'})}
+function reducirImg(file,mx,q){return new Promise((res,rej)=>{const u=URL.createObjectURL(file),im=new Image();
+  im.onload=()=>{const k=Math.min(1,mx/Math.max(im.width,im.height)),cv=document.createElement('canvas');cv.width=Math.round(im.width*k);cv.height=Math.round(im.height*k);
+    cv.getContext('2d').drawImage(im,0,0,cv.width,cv.height);URL.revokeObjectURL(u);cv.toBlob(b=>b?res(b):rej(new Error('imagen no válida')),'image/jpeg',q)};
+  im.onerror=()=>{URL.revokeObjectURL(u);rej(new Error('formato de imagen no compatible'))};im.src=u})}
+async function guardarFotoCopia(id,b){if(!H.copias||EST.perm!=='granted')return;try{const d=await H.copias.getDirectoryHandle('fotos',{create:true});await escribir(d,id+'.jpg',b)}catch(e){}}
+async function addFotos(files){
+  if(!ORD||!files||!files.length)return;if(!IDB.db)return toast('Este navegador no permite guardar fotos',1);
+  const o=ORD,lista=[...files];o.fotos=o.fotos||[];let n=0;toast('Guardando '+(lista.length>1?lista.length+' fotos':'la foto')+'…');
+  for(const file of lista){try{const b=await reducirImg(file,1600,.82),id='f'+uid();await IDB.set(id,b,'fotos');o.fotos.push({id,fecha:hoy(),nota:''});n++;guardarFotoCopia(id,b)}
+    catch(e){toast(`No se pudo guardar "${file.name}": ${(e&&e.message)||e}`,1)}}
+  save();if(ORD===o)pintaFotos();if(n)toast(n===1?'Foto guardada':n+' fotos guardadas')}
+const fotoEnUso=id=>DB.ordenes.some(o=>(o.fotos||[]).some(f=>f.id===id));
+async function limpiarFoto(id){if(fotoEnUso(id))return;try{if(IDB.db)await IDB.del(id,'fotos')}catch(e){}if(FURL[id]){URL.revokeObjectURL(FURL[id]);delete FURL[id]}
+  if(H.copias&&EST.perm==='granted'){try{await (await H.copias.getDirectoryHandle('fotos')).removeEntry(id+'.jpg')}catch(e){}}}
+async function verFoto(i){const o=ORD,f=o&&(o.fotos||[])[i];if(!f)return;const u=await urlFoto(f.id),N=o.fotos.length;
+  abrirModal(`Foto ${i+1} de ${N}`,`${u?`<img src="${u}" alt="" style="width:100%;max-height:62vh;object-fit:contain;background:#111;border-radius:8px;display:block">`:'<p>Esta foto no está disponible en este ordenador.</p>'}
+   <label class="f" style="margin-top:12px"><span>Nota (opcional)</span><input name="nota" value="${esc(f.nota||'')}" placeholder="Ej.: estado del disco antes de cambiarlo"></label>
+   <div class="row" style="margin-top:12px;justify-content:space-between"><span class="mut sm">Añadida el ${fD(f.fecha)}</span><span class="row">${i>0?'<button type="button" class="btn" id="fPrev">← Anterior</button>':''}${i<N-1?'<button type="button" class="btn" id="fNext">Siguiente →</button>':''}<button type="button" class="btn del" id="fDel">Borrar foto</button></span></div>`,
+  {ancho:920,saveText:'Guardar nota',onSave:d=>{f.nota=d.nota;save();pintaFotos()}});
+  $('#fDel').onclick=()=>confirmar('¿Borrar esta foto?',()=>{o.fotos.splice(i,1);save();limpiarFoto(f.id);pintaFotos()},'Borrar');
+  const pv=$('#fPrev');if(pv)pv.onclick=()=>verFoto(i-1);const nx=$('#fNext');if(nx)nx.onclick=()=>verFoto(i+1)}
+let fotosSync=false;
+async function syncFotos(){try{const d=await H.copias.getDirectoryHandle('fotos',{create:true}),ya=new Set();for await(const [n] of d.entries())ya.add(n);
+  for(const o of DB.ordenes)for(const f of (o.fotos||[]))if(!ya.has(f.id+'.jpg')){let b=null;try{b=IDB.db&&await IDB.get(f.id,'fotos')}catch(e){}if(b){await escribir(d,f.id+'.jpg',b);ya.add(f.id+'.jpg')}}}catch(e){}}
+
+function tablaPres(L){return L.length?`<table class="stack"><thead><tr><th>Nº</th><th>Fecha</th><th>Matrícula</th><th>Vehículo</th><th>Cliente</th><th>Estado</th><th class="num">Total</th><th>Orden</th></tr></thead><tbody>
+  ${L.map(o=>{const v=getV(o.vehiculoId),c=getC(o.clienteId),oa=o.ordenId&&getO(o.ordenId);return `<tr class="clk" onclick="T.go('presupuesto-${o.id}')"><td><b>${esc(o.numero)}</b></td><td>${fD(o.fecha)}</td><td>${matH(v&&v.matricula)}</td><td>${esc(vehTxt(v))}</td><td>${esc(c?c.nombre:'—')}</td><td>${tagP(o.estadoP)}</td><td class="num">${fE(calc(o.lineas).total)}</td><td>${oa?esc(oa.numero):''}</td></tr>`}).join('')}</tbody></table>`:'<div class="empty"><b>No hay presupuestos</b>Crea uno con "+ Presupuesto".</div>'}
+V.presupuestos=()=>{
+  let L=PRES().sort(byFechaDesc);if(UI.pe)L=L.filter(p=>p.estadoP===UI.pe);
+  const q=UI.pq.toLowerCase().trim(),nq=normMat(q);
+  if(q)L=L.filter(o=>{const v=getV(o.vehiculoId),c=getC(o.clienteId);return o.numero.toLowerCase().includes(q)||(nq&&v&&normMat(v.matricula).includes(nq))||(c&&c.nombre.toLowerCase().includes(q))||(v&&vehTxt(v).toLowerCase().includes(q))});
+  const A=PRES(),pend=A.filter(p=>p.estadoP==='Pendiente'),resp=A.filter(p=>p.estadoP!=='Pendiente'),acep=A.filter(p=>p.estadoP==='Aceptado');
+  return `<div class="hd"><div><h1>Presupuestos</h1><p>Presupuestos para el cliente. No generan factura ni cobro pendiente hasta que el cliente los acepta.</p></div><button class="btn pri" onclick="T.nuevoPresupuesto()">+ Nuevo presupuesto</button></div>
+  <div class="grid g3" style="margin-bottom:16px"><div class="kpi acc"><span>Pendientes de respuesta</span><b>${pend.length}</b><small>${fE(sum(pend,p=>calc(p.lineas).total))} con IVA</small></div>
+   <div class="kpi"><span>Aceptados</span><b>${acep.length}</b><small>${fE(sum(acep,p=>calc(p.lineas).total))} con IVA</small></div>
+   <div class="kpi"><span>Tasa de aceptación</span><b>${resp.length?Math.round(acep.length/resp.length*100)+' %':'—'}</b><small>de los ${resp.length} ya respondidos</small></div></div>
+  <div class="card"><div class="row" style="margin-bottom:12px"><select style="max-width:200px" onchange="T.ui('pe',this.value)">${[['Pendiente','Pendientes'],['Aceptado','Aceptados'],['Rechazado','Rechazados'],['','Todos']].map(([k,t])=>`<option value="${k}" ${UI.pe===k?'selected':''}>${t}</option>`).join('')}</select>
+   <input style="max-width:320px" placeholder="Filtrar por matrícula, cliente, nº…" value="${esc(UI.pq)}" oninput="T.ui('pq',this.value,1)"></div><div id="lst">${tablaPres(L)}</div></div>`;
 };
 
 V.vehiculos=()=>{
@@ -673,15 +770,15 @@ V.vehiculos=()=>{
   return `<div class="hd"><div><h1>Vehículos</h1><p>${DB.vehiculos.length} coches registrados. Pulsa uno para ver su ficha e historial.</p></div><button class="btn pri" onclick="T.formVehiculo()">+ Nuevo vehículo</button></div>
   <div class="card"><input style="max-width:360px;margin-bottom:12px" placeholder="Buscar matrícula, marca, bastidor, cliente…" value="${esc(UI.vq)}" oninput="T.ui('vq',this.value,1)">
   <div id="lst">${L.length?`<table class="stack"><thead><tr><th>Matrícula</th><th>Vehículo</th><th>Año</th><th>Combustible</th><th class="num">Km</th><th>Cliente</th><th>ITV</th><th class="num">Visitas</th></tr></thead><tbody>
-  ${L.map(v=>{const c=getC(v.clienteId),n=DB.ordenes.filter(o=>o.vehiculoId===v.id).length,itvMal=v.itv&&v.itv<addDays(hoy(),30);return `<tr class="clk" onclick="T.go('vehiculo-${v.id}')"><td>${matH(v.matricula)}</td><td>${esc(vehTxt(v))}</td><td>${esc(v.anio||'')}</td><td>${esc(v.combustible||'')}</td><td class="num">${v.km?Number(v.km).toLocaleString('es-ES'):''}</td><td>${esc(c?c.nombre:'—')}</td><td style="${itvMal?'color:var(--acc);font-weight:600':''}">${fD(v.itv)}</td><td class="num">${n}</td></tr>`}).join('')}</tbody></table>`:'<div class="empty"><b>Sin vehículos</b>Da de alta el primero.</div>'}</div></div>`;
+  ${L.map(v=>{const c=getC(v.clienteId),n=ORDS().filter(o=>o.vehiculoId===v.id).length,itvMal=v.itv&&v.itv<addDays(hoy(),30);return `<tr class="clk" onclick="T.go('vehiculo-${v.id}')"><td>${matH(v.matricula)}</td><td>${esc(vehTxt(v))}</td><td>${esc(v.anio||'')}</td><td>${esc(v.combustible||'')}</td><td class="num">${v.km?Number(v.km).toLocaleString('es-ES'):''}</td><td>${esc(c?c.nombre:'—')}</td><td style="${itvMal?'color:var(--acc);font-weight:600':''}">${fD(v.itv)}</td><td class="num">${n}</td></tr>`}).join('')}</tbody></table>`:'<div class="empty"><b>Sin vehículos</b>Da de alta el primero.</div>'}</div></div>`;
 };
 
 V.vehiculo=id=>{
   const v=getV(id);if(!v)return '<div class="empty"><b>Vehículo no encontrado</b></div>';
-  const c=getC(v.clienteId),os=DB.ordenes.filter(o=>o.vehiculoId===v.id).sort(byFechaDesc);
+  const c=getC(v.clienteId),os=ORDS().filter(o=>o.vehiculoId===v.id).sort(byFechaDesc),ps=PRES().filter(o=>o.vehiculoId===v.id).sort(byFechaDesc);
   const gastado=sum(DB.facturas.filter(f=>os.some(o=>o.id===f.ordenId)),f=>f.total);
   return `<div class="hd"><div><p><a href="#vehiculos">← Vehículos</a></p><div class="row" style="gap:14px">${matH(v.matricula,1)}<h1>${esc(vehTxt(v)||'Vehículo')}</h1></div></div>
-   <div class="row"><button class="btn" onclick="T.formVehiculo('${v.id}')">Editar</button><button class="btn" onclick="T.formCita(null,{matricula:'${esc(v.matricula)}'})">Dar cita</button><button class="btn pri" onclick="T.nuevaOrden({vehiculoId:'${v.id}'})">+ Nueva orden</button></div></div>
+   <div class="row"><button class="btn" onclick="T.formVehiculo('${v.id}')">Editar</button><button class="btn" onclick="T.formCita(null,{matricula:'${esc(v.matricula)}'})">Dar cita</button><button class="btn" onclick="T.nuevoPresupuesto({vehiculoId:'${v.id}'})">+ Presupuesto</button><button class="btn pri" onclick="T.nuevaOrden({vehiculoId:'${v.id}'})">+ Nueva orden</button></div></div>
   <div class="grid g4" style="margin-bottom:16px"><div class="kpi"><span>Kilómetros</span><b>${v.km?Number(v.km).toLocaleString('es-ES'):'—'}</b></div>
    <div class="kpi"><span>Visitas al taller</span><b>${os.length}</b><small>${os[0]?'Última: '+fD(os[0].fecha):''}</small></div>
    <div class="kpi"><span>Caducidad ITV</span><b style="${v.itv&&v.itv<hoy()?'color:var(--acc)':''}">${fD(v.itv)||'—'}</b></div>
@@ -693,9 +790,10 @@ V.vehiculo=id=>{
     ${v.notas?`<p class="sm" style="white-space:pre-wrap">${esc(v.notas)}</p>`:''}</div>
    <div class="card"><h3>Historial de reparaciones</h3>
     ${os.length?`<div class="tl">${os.map(o=>{const f=o.facturaId&&getF(o.facturaId);return `<div><div class="row" style="justify-content:space-between"><a href="#orden-${o.id}"><b>${fD(o.fecha)}</b> · ${esc(o.numero)}</a><span>${tagE(o.estado)} <b>${fE(calc(o.lineas).total)}</b></span></div>
-     <div class="mut sm">${o.km?Number(o.km).toLocaleString('es-ES')+' km · ':''}${f?'Factura '+esc(f.numero):'Sin facturar'}${o.mecanico?' · '+esc(o.mecanico):''}</div>
+     <div class="mut sm">${o.km?Number(o.km).toLocaleString('es-ES')+' km · ':''}${f?'Factura '+esc(f.numero):'Sin facturar'}${o.mecanico?' · '+esc(o.mecanico):''}${(o.fotos||[]).length?' · '+o.fotos.length+' foto'+(o.fotos.length>1?'s':''):''}</div>
      ${o.averia?`<div class="sm"><b>Avería:</b> ${esc(o.averia)}</div>`:''}${o.diagnostico?`<div class="sm"><b>Realizado:</b> ${esc(o.diagnostico)}</div>`:''}
      ${o.lineas.length?`<div class="sm mut">${o.lineas.map(l=>esc(l.desc)+(num(l.cant)!==1?' ×'+num(l.cant):'')).join(' · ')}</div>`:''}</div>`}).join('')}</div>`:'<div class="empty">Este coche aún no tiene reparaciones.</div>'}</div></div>
+  ${ps.length?`<div class="card"><h3>Presupuestos de este coche</h3>${tablaPres(ps)}</div>`:''}
   <button class="btn del" onclick="T.borrarVeh('${v.id}')">Borrar vehículo</button>`;
 };
 
@@ -712,7 +810,7 @@ V.clientes=()=>{
 
 V.cliente=id=>{
   const c=getC(id);if(!c)return '<div class="empty"><b>Cliente no encontrado</b></div>';
-  const vs=DB.vehiculos.filter(v=>v.clienteId===c.id),os=DB.ordenes.filter(o=>o.clienteId===c.id).sort(byFechaDesc),fs=DB.facturas.filter(f=>f.clienteId===c.id).sort(byFechaDesc);
+  const vs=DB.vehiculos.filter(v=>v.clienteId===c.id),os=ORDS().filter(o=>o.clienteId===c.id).sort(byFechaDesc),ps=PRES().filter(o=>o.clienteId===c.id).sort(byFechaDesc),fs=DB.facturas.filter(f=>f.clienteId===c.id).sort(byFechaDesc);
   return `<div class="hd"><div><p><a href="#clientes">← Clientes</a></p><h1>${esc(c.nombre)}</h1><p>${esc(c.tipo||'')} ${c.nif?'· '+esc(c.nif):''} · cliente desde ${fD(c.alta)}</p></div>
    <div class="row"><button class="btn" onclick="T.formCliente('${c.id}')">Editar</button><button class="btn pri" onclick="T.formVehiculo(null,{pre:{clienteId:'${c.id}'}})">+ Añadir vehículo</button></div></div>
   <div class="grid g4" style="margin-bottom:16px"><div class="kpi"><span>Vehículos</span><b>${vs.length}</b></div><div class="kpi"><span>Visitas</span><b>${os.length}</b></div>
@@ -723,6 +821,7 @@ V.cliente=id=>{
     ${c.notas?`<p class="sm" style="white-space:pre-wrap">${esc(c.notas)}</p>`:''}</div>
    <div class="card"><h3>Vehículos</h3>${vs.length?`<div class="lst">${vs.map(v=>`<div><a href="#vehiculo-${v.id}" style="text-decoration:none">${matH(v.matricula)} ${esc(vehTxt(v))}</a><button class="btn sm" onclick="T.nuevaOrden({vehiculoId:'${v.id}'})">Nueva orden</button></div>`).join('')}</div>`:'<div class="empty">Sin vehículos.</div>'}</div></div>
   <div class="card"><h3>Órdenes de trabajo</h3>${tablaOrdenes(os)}</div>
+  ${ps.length?`<div class="card"><h3>Presupuestos</h3>${tablaPres(ps)}</div>`:''}
   <div class="card"><h3>Facturas</h3>${tablaFacturas(fs)}</div>
   <button class="btn del" onclick="T.borrarCli('${c.id}')">Borrar cliente</button>`;
 };
@@ -823,13 +922,14 @@ V.ajustes=()=>{
    <p class="mut sm" style="margin-bottom:0">Vale cualquier imagen (PNG, JPG…). Mejor si es cuadrada o con fondo blanco o transparente.</p></div>
   <div class="card" id="copias"><h3>Copias de seguridad automáticas</h3>
    <p style="margin-top:0">Los datos se guardan dentro del navegador de este ordenador. Elige una carpeta (otro disco, un pendrive, una carpeta de red o de Google Drive / OneDrive) y el programa guardará ahí, <b>él solo</b>, una copia de todo cada vez que hagas un cambio:</p>
-   <ul class="sm"><li><b>taller_datos_ACTUAL.json</b>: siempre lo último.</li><li><b>copias_diarias/copia_AAAA-MM-DD.json</b>: una por día (se guardan los últimos 90 días).</li></ul>
+   <ul class="sm"><li><b>taller_datos_ACTUAL.json</b>: siempre lo último.</li><li><b>copias_diarias/copia_AAAA-MM-DD.json</b>: una por día (se guardan los últimos 90 días).</li><li><b>fotos/</b>: las fotos de las reparaciones.</li></ul>
    ${!FS_OK?`<div class="alert w" style="margin:0">Este navegador no permite copias automáticas en una carpeta. Abre el programa con <b>Google Chrome</b> o <b>Microsoft Edge</b>. Mientras tanto, usa la copia manual.</div>`
    :H.copias?`<div class="alert ${EST.perm==='granted'&&!EST.errCopia&&!EST.conflicto?'w':'i'}" style="margin-bottom:12px"><div>Carpeta de copias: <b>${esc(H.copias.name)}</b> · ${EST.conflicto?'en pausa (la carpeta tenía otros datos)':EST.perm!=='granted'?'en pausa: falta dar permiso':EST.errCopia?'error al guardar: '+esc(EST.errCopia):EST.ultimaAuto?'última copia hoy a las '+EST.ultimaAuto.toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'}):'activas'}</div></div>
      <div class="row">${EST.perm!=='granted'?'<button class="btn pri" onclick="T.activarCopias()">Activar copias</button>':'<button class="btn dark" onclick="T.copiaAhora()">Hacer copia ahora</button>'}
      <button class="btn" onclick="T.elegirCopias()">Cambiar carpeta…</button><button class="btn" onclick="T.restaurarCarpeta()">Recuperar la última copia de la carpeta</button><button class="btn del" onclick="T.quitarCopias()">Dejar de usar esta carpeta</button></div>`
    :`<button class="btn pri" onclick="T.elegirCopias()">Elegir carpeta de copias…</button><p class="mut sm">Se abrirá una ventana para buscar la carpeta. Si luego el navegador pregunta, elige <b>"Permitir en cada visita"</b> para que no lo vuelva a pedir.</p>`}
    <details style="margin-top:14px"><summary>Copia manual (descargar o restaurar un archivo)</summary>
+   <p class="sm mut">La copia manual guarda todos los datos, pero no las fotos: las fotos solo se copian con las copias automáticas en carpeta.</p>
    <p class="sm">${DB.ultimaCopia?'Última copia: <b>'+fD(DB.ultimaCopia)+'</b>.':'Todavía no hay ninguna copia.'}</p>
    <div class="row"><button class="btn" onclick="T.exportar()">Descargar copia ahora</button>
    <label class="btn">Restaurar desde un archivo de copia…<input type="file" accept=".json,application/json" style="display:none" onchange="T.importar(this.files[0]);this.value=''"></label></div></details></div>
@@ -849,14 +949,14 @@ V.ajustes=()=>{
 };
 
 /* ============ ROUTER ============ */
-const NAV=[['inicio','Inicio'],['agenda','Agenda'],['ordenes','Órdenes de trabajo'],['vehiculos','Vehículos'],['clientes','Clientes'],['facturas','Facturas'],['gastos','Gastos y compras'],['iva','IVA y libros'],['inventario','Recambios'],['ajustes','Ajustes']];
-const PADRE={orden:'ordenes',vehiculo:'vehiculos',cliente:'clientes',factura:'facturas'};
+const NAV=[['inicio','Inicio'],['agenda','Agenda'],['presupuestos','Presupuestos'],['ordenes','Órdenes de trabajo'],['vehiculos','Vehículos'],['clientes','Clientes'],['facturas','Facturas'],['gastos','Gastos y compras'],['iva','IVA y libros'],['inventario','Recambios'],['ajustes','Ajustes']];
+const PADRE={presupuesto:'presupuestos',orden:'ordenes',vehiculo:'vehiculos',cliente:'clientes',factura:'facturas'};
 function go(h){if(location.hash==='#'+h)render();else location.hash=h}
 function render(){
   const raw=location.hash.slice(1)||'inicio',i=raw.indexOf('-'),v=i>0?raw.slice(0,i):raw,id=i>0?raw.slice(i+1):null;
   const act=PADRE[v]||v;
-  const activas=DB.ordenes.filter(o=>['Pendiente','En reparación','Esperando piezas','Terminado'].includes(o.estado)).length,pend=DB.facturas.filter(f=>!f.cobrada&&f.total>0).length;
-  $('#nav').innerHTML=NAV.map(([k,t])=>`<a href="#${k}" class="${k===act?'on':''}">${t}${k==='ordenes'&&activas?`<span class="cnt">${activas}</span>`:''}${k==='facturas'&&pend?`<span class="cnt">${pend}</span>`:''}</a>`).join('');
+  const activas=DB.ordenes.filter(o=>['Pendiente','En reparación','Esperando piezas','Terminado'].includes(o.estado)).length,pend=DB.facturas.filter(f=>!f.cobrada&&f.total>0).length,npres=PRES().filter(p=>p.estadoP==='Pendiente').length;
+  $('#nav').innerHTML=NAV.map(([k,t])=>`<a href="#${k}" class="${k===act?'on':''}">${t}${k==='ordenes'&&activas?`<span class="cnt">${activas}</span>`:''}${k==='presupuestos'&&npres?`<span class="cnt">${npres}</span>`:''}${k==='facturas'&&pend?`<span class="cnt">${pend}</span>`:''}</a>`).join('');
   $('#bname').innerHTML=esc(DB.config.nombre)+'<small>Gestión de taller</small>';
   $('#blogo').innerHTML=DB.config.logo?`<img src="${esc(DB.config.logo)}" alt="Logo">`:'<i>T</i>';
   ORD=null;pintaAvisos();$('#ver').textContent='Versión '+APP_VERSION;
@@ -875,7 +975,7 @@ function buscar(qq){
   const R=[];
   DB.vehiculos.forEach(v=>{const c=getC(v.clienteId);if((nq&&normMat(v.matricula).includes(nq))||(v.bastidor||'').toLowerCase().includes(q)||vehTxt(v).toLowerCase().includes(q))R.push([`vehiculo-${v.id}`,'Vehículo',`${matH(v.matricula)} ${esc(vehTxt(v))} <span class="mut sm">${esc(c?c.nombre:'')}</span>`])});
   DB.clientes.forEach(c=>{if([c.nombre,c.nif,c.telefono,c.telefono2,c.email].join(' ').toLowerCase().includes(q)||(c.telefono||'').replace(/\D/g,'').includes(q.replace(/\D/g,'')||'#'))R.push([`cliente-${c.id}`,'Cliente',`<b>${esc(c.nombre)}</b> <span class="mut sm">${esc(c.telefono||'')} ${esc(c.nif||'')}</span>`])});
-  DB.ordenes.forEach(o=>{if(o.numero.toLowerCase().includes(q))R.push([`orden-${o.id}`,'Orden',`<b>${esc(o.numero)}</b> ${fD(o.fecha)} ${tagE(o.estado)}`])});
+  DB.ordenes.forEach(o=>{if(o.numero.toLowerCase().includes(q))R.push(esPres(o)?[`presupuesto-${o.id}`,'Presupuesto',`<b>${esc(o.numero)}</b> ${fD(o.fecha)} ${tagP(o.estadoP)}`]:[`orden-${o.id}`,'Orden',`<b>${esc(o.numero)}</b> ${fD(o.fecha)} ${tagE(o.estado)}`])});
   DB.facturas.forEach(f=>{if(f.numero.toLowerCase().includes(q))R.push([`factura-${f.id}`,'Factura',`<b>${esc(f.numero)}</b> ${esc(f.cliente.nombre)} · ${fE(f.total)}`])});
   sIdx=0;
   box.innerHTML=R.length?R.slice(0,12).map((r,i)=>`<a href="#${r[0]}" class="${i===0?'sel':''}"><em>${r[1]}</em><span>${r[2]}</span></a>`).join(''):`<div style="padding:12px" class="mut">Sin resultados. ${nq.length>=4?`<button class="btn sm" id="altaR">Dar de alta matrícula ${esc(nq)}</button>`:''}</div>`;
@@ -916,6 +1016,7 @@ function ejemplo(){
       mk(Vs[1],-1,'Terminado','Cambio de aceite','Hecho',[mo('Cambio de aceite',0.5),ar(A[0],5),ar(A[1],1)],184000)];
     O.forEach(o=>{const yy=o.fecha.slice(0,4);o.numero=`OR${yy}-${pad(nextNum('OR'+yy),4)}`});
     DB.ordenes=O;
+    {const yy=h.slice(0,4);DB.ordenes.push({id:uid(),tipo:'presupuesto',numero:`P${yy}-${pad(nextNum('P'+yy),4)}`,fecha:d(-1),estado:'Presupuesto',estadoP:'Pendiente',vehiculoId:Vs[0].id,clienteId:Vs[0].clienteId,km:62000,averia:'Patina el embrague al acelerar',diagnostico:'Se recomienda cambiar kit de embrague completo con volante bimasa.',interno:'',fotos:[],lineas:[mo('Sustitución kit embrague',5),{tipo:'REC',ref:'LUK-600',desc:'Kit embrague con bimasa',cant:1,precio:520,dto:0,iva:21}]})}
     O.slice(0,4).forEach((o,i)=>{const c=getC(o.clienteId),v=getV(o.vehiculoId),k=calc(o.lineas),yy=o.fecha.slice(0,4);
       const f={id:uid(),tipo:'ordinaria',numero:`F${yy}-${pad(nextNum('F'+yy),4)}`,fecha:o.fecha,ordenId:o.id,clienteId:c.id,cliente:{nombre:c.nombre,nif:c.nif,direccion:c.direccion,cp:c.cp,poblacion:c.poblacion,provincia:'Tarragona',telefono:c.telefono},
         vehiculo:{matricula:v.matricula,desc:vehTxt(v),bastidor:v.bastidor},km:o.km,lineas:JSON.parse(JSON.stringify(o.lineas)),base:k.base,iva:k.iva,total:k.total,grupos:k.grupos,cobrada:i<3,formaPago:i<3?'Tarjeta':'',fechaCobro:i<3?o.fecha:''};
@@ -938,6 +1039,7 @@ function quitarLogo(){confirmar('¿Quitar el logo?',()=>{delete DB.config.logo;s
 window.T={go,ui,updO,updL,delL,addL,addArt,setVehOrden,facturarOrden,borrarOrden,nuevaOrden,formCliente,formVehiculo,formArticulo,formGasto,formCita,cobrar,descobrar,rectificar,
   printO:t=>{if(ORD)imprimir(docOrden(ORD,t))},printF:id=>{const f=getF(id);imprimir(docHTML(f.tipo==='rectificativa'?'RECT':'FACTURA',f))},
   csvE:csvEmitidas,csvR:csvRecibidas,exportar,importar,ejemplo,borrarTodo,borrarVeh,borrarCli,borrarGasto,borrarArt,borrarCita,citaOrden,subirLogo,quitarLogo,
+  nuevoPresupuesto,aceptarP,rechazarP,reabrirP,addFotos,verFoto,
   elegirCopias,activarCopias,copiaAhora,quitarCopias,restaurarCarpeta,resolverConflicto,vincularPrograma,buscarActualizacion:()=>buscarActualizacion(false),ofrecerInstalar,actualizarDesdeArchivo,volverAnterior,guardarURL,
   _dbg:{H,EST,copiaAuto,leerVersion}};
 const q=$('#q');
@@ -948,6 +1050,7 @@ q.addEventListener('keydown',e=>{const as=[...document.querySelectorAll('#sres a
 $('#sres').addEventListener('click',e=>{if(e.target.closest('a')){$('#sres').classList.remove('open');q.value=''}});
 document.addEventListener('click',e=>{if(!e.target.closest('.sbox'))$('#sres').classList.remove('open')});
 $('#bNuevaOrden').onclick=()=>nuevaOrden();
+$('#bNuevoPres').onclick=()=>nuevoPresupuesto();
 $('#bNuevoVeh').onclick=()=>formVehiculo();
 window.addEventListener('hashchange',()=>{render();window.scrollTo(0,0)});
 try{const bc=new BroadcastChannel('gestion_taller');bc.onmessage=e=>{if(e.data==='hola')bc.postMessage('aqui');if(e.data==='hola'||e.data==='aqui'){EST.otraPestana=true;pintaAvisos()}};bc.postMessage('hola')}catch(e){}
